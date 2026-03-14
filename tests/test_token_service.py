@@ -1,0 +1,129 @@
+"""Tests for token service: PAT creation, validation, revocation."""
+
+import jwt as pyjwt
+import pytest
+
+from human_memory.services.token_service import (
+    create_pat,
+    list_pats_for_account,
+    revoke_token,
+    validate_token,
+)
+
+
+class TestCreatePAT:
+    def test_creates_valid_jwt(self, test_account):
+        token_str, jti, expires_at = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="test",
+        )
+        assert token_str.count(".") == 2  # JWT has 3 parts
+        assert jti.startswith("pat_")
+        assert expires_at.endswith("Z")
+
+    def test_scopes_sorted(self, test_account):
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:list", "memory:store", "memory:retrieve"],
+            name="test",
+        )
+        claims = validate_token(token_str)
+        assert claims.scopes == ["memory:list", "memory:retrieve", "memory:store"]
+
+    def test_invalid_scope_rejected(self, test_account):
+        with pytest.raises(ValueError, match="Invalid scopes"):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=["memory:delete"],
+                name="test",
+            )
+
+    def test_empty_scopes_rejected(self, test_account):
+        with pytest.raises(ValueError, match="At least one scope"):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=[],
+                name="test",
+            )
+
+    def test_ttl_out_of_range(self, test_account):
+        with pytest.raises(ValueError):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=["memory:store"],
+                name="test",
+                expires_in_days=0,
+            )
+
+    def test_pat_stored_in_db(self, test_account):
+        _, jti, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="my-token",
+        )
+        pats = list_pats_for_account(test_account["id"])
+        assert any(p["jti"] == jti for p in pats)
+        pat = next(p for p in pats if p["jti"] == jti)
+        assert pat["name"] == "my-token"
+
+
+class TestValidateToken:
+    def test_valid_token(self, test_pat):
+        token_str, jti, account = test_pat
+        claims = validate_token(token_str)
+        assert claims.iss == "human-memory"
+        assert claims.sub == account["namespace_id"]
+        assert claims.jti == jti
+        assert "memory:store" in claims.scopes
+
+    def test_invalid_token_rejected(self):
+        with pytest.raises(pyjwt.InvalidTokenError):
+            validate_token("not.a.jwt")
+
+    def test_tampered_token_rejected(self, test_pat):
+        token_str, _, _ = test_pat
+        # Flip a character in the signature
+        tampered = token_str[:-1] + ("A" if token_str[-1] != "A" else "B")
+        with pytest.raises(pyjwt.InvalidTokenError):
+            validate_token(tampered)
+
+    def test_updates_last_used(self, test_pat):
+        token_str, jti, account = test_pat
+        validate_token(token_str)
+        pats = list_pats_for_account(account["id"])
+        pat = next(p for p in pats if p["jti"] == jti)
+        assert pat["last_used_at"] is not None
+
+
+class TestRevokeToken:
+    def test_revoked_token_rejected(self, test_pat):
+        token_str, jti, account = test_pat
+        # Validate first (should work)
+        claims = validate_token(token_str)
+        assert claims.jti == jti
+
+        # Revoke
+        pats = list_pats_for_account(account["id"])
+        pat = next(p for p in pats if p["jti"] == jti)
+        revoke_token(jti, pat["expires_at"])
+
+        # Should now fail
+        with pytest.raises(pyjwt.InvalidTokenError, match="revoked"):
+            validate_token(token_str)
+
+    def test_revoked_removed_from_pat_list(self, test_pat):
+        _, jti, account = test_pat
+        pats_before = list_pats_for_account(account["id"])
+        assert any(p["jti"] == jti for p in pats_before)
+
+        revoke_token(jti, "2099-01-01T00:00:00Z")
+
+        pats_after = list_pats_for_account(account["id"])
+        assert not any(p["jti"] == jti for p in pats_after)

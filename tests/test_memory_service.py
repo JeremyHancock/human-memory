@@ -1,0 +1,224 @@
+"""Tests for core memory operations: store, retrieve, list, delete."""
+
+import pytest
+
+from human_memory.services.memory_service import MemoryOperationError, store, retrieve, list_keys, delete_key
+
+
+class TestStore:
+    def test_store_new_document(self, test_account):
+        ns = test_account["namespace_id"]
+        result = store(ns, "test/doc", {"hello": "world"})
+        assert result["status"] == "stored"
+        assert result["key"] == "test/doc"
+        assert result["revision"] == 1
+        assert result["size_bytes"] > 0
+
+    def test_store_updates_existing(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"v": 1})
+        result = store(ns, "test/doc", {"v": 2})
+        assert result["revision"] == 2
+
+    def test_store_with_metadata(self, test_account):
+        ns = test_account["namespace_id"]
+        result = store(ns, "test/doc", {"v": 1}, metadata={"producer": "test"})
+        assert result["status"] == "stored"
+
+        doc = retrieve(ns, "test/doc")
+        assert doc["metadata"] == {"producer": "test"}
+
+    def test_store_canonicalizes_json(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"b": 2, "a": 1})
+        doc = retrieve(ns, "test/doc")
+        # Value should be deserialized from canonical form
+        assert list(doc["value"].keys()) == ["a", "b"]
+
+    def test_store_rejects_nan(self, test_account):
+        ns = test_account["namespace_id"]
+        with pytest.raises(MemoryOperationError) as exc_info:
+            store(ns, "test/doc", float("nan"))
+        assert exc_info.value.error_code == "invalid_json"
+
+    def test_store_invalid_key(self, test_account):
+        ns = test_account["namespace_id"]
+        with pytest.raises(MemoryOperationError) as exc_info:
+            store(ns, "INVALID KEY!", {"v": 1})
+        assert exc_info.value.error_code == "invalid_key"
+
+    def test_store_bad_metadata(self, test_account):
+        ns = test_account["namespace_id"]
+        with pytest.raises(MemoryOperationError):
+            store(ns, "test/doc", {"v": 1}, metadata={"nested": {"a": 1}})
+
+
+class TestOptimisticConcurrency:
+    def test_if_revision_match(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"v": 1})
+        result = store(ns, "test/doc", {"v": 2}, if_revision=1)
+        assert result["revision"] == 2
+
+    def test_if_revision_mismatch(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"v": 1})
+        with pytest.raises(MemoryOperationError) as exc_info:
+            store(ns, "test/doc", {"v": 2}, if_revision=99)
+        assert exc_info.value.error_code == "revision_mismatch"
+        assert exc_info.value.extra["expected"] == 99
+        assert exc_info.value.extra["actual"] == 1
+
+    def test_if_revision_on_new_doc_fails(self, test_account):
+        ns = test_account["namespace_id"]
+        with pytest.raises(MemoryOperationError) as exc_info:
+            store(ns, "test/new", {"v": 1}, if_revision=1)
+        assert exc_info.value.error_code == "revision_mismatch"
+
+
+class TestRetrieve:
+    def test_retrieve_found(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"msg": "hello"})
+        result = retrieve(ns, "test/doc")
+        assert result["found"] is True
+        assert result["value"] == {"msg": "hello"}
+        assert result["revision"] == 1
+        assert result["key"] == "test/doc"
+
+    def test_retrieve_not_found(self, test_account):
+        ns = test_account["namespace_id"]
+        result = retrieve(ns, "test/missing")
+        assert result["found"] is False
+        assert result["key"] == "test/missing"
+
+    def test_retrieve_never_404(self, test_account):
+        """Design spec: retrieve always returns 200 with found: true/false."""
+        ns = test_account["namespace_id"]
+        result = retrieve(ns, "test/missing")
+        assert "found" in result
+        assert result["found"] is False
+
+    def test_retrieve_invalid_key(self, test_account):
+        ns = test_account["namespace_id"]
+        with pytest.raises(MemoryOperationError) as exc_info:
+            retrieve(ns, "BAD!")
+        assert exc_info.value.error_code == "invalid_key"
+
+
+class TestListKeys:
+    def test_list_empty(self, test_account):
+        ns = test_account["namespace_id"]
+        result = list_keys(ns)
+        assert result["keys"] == []
+        assert result["total_count"] == 0
+
+    def test_list_returns_metadata_not_values(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"secret": "data"}, metadata={"producer": "test"})
+        result = list_keys(ns)
+        assert len(result["keys"]) == 1
+        entry = result["keys"][0]
+        assert "value" not in entry
+        assert entry["key"] == "test/doc"
+        assert entry["revision"] == 1
+        assert entry["size_bytes"] > 0
+        assert entry["metadata"] == {"producer": "test"}
+
+    def test_list_prefix_filter(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"v": 1})
+        store(ns, "travel/budget", {"v": 2})
+        store(ns, "work/tasks", {"v": 3})
+
+        result = list_keys(ns, prefix="travel/")
+        assert result["total_count"] == 2
+        keys = [k["key"] for k in result["keys"]]
+        assert "travel/plan" in keys
+        assert "travel/budget" in keys
+        assert "work/tasks" not in keys
+
+    def test_list_pagination(self, test_account):
+        ns = test_account["namespace_id"]
+        for i in range(5):
+            store(ns, f"test/doc-{i:03d}", {"i": i})
+
+        # Get first page
+        result = list_keys(ns, limit=2)
+        assert len(result["keys"]) == 2
+        assert result["next_cursor"] is not None
+        assert result["total_count"] == 5
+
+        # Get next page
+        result2 = list_keys(ns, limit=2, cursor=result["next_cursor"])
+        assert len(result2["keys"]) == 2
+
+        # Keys should not overlap
+        page1_keys = {k["key"] for k in result["keys"]}
+        page2_keys = {k["key"] for k in result2["keys"]}
+        assert page1_keys.isdisjoint(page2_keys)
+
+    def test_list_sorted_by_key(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "zzz/last", {"v": 1})
+        store(ns, "aaa/first", {"v": 2})
+        store(ns, "mmm/middle", {"v": 3})
+
+        result = list_keys(ns)
+        keys = [k["key"] for k in result["keys"]]
+        assert keys == sorted(keys)
+
+
+class TestDeleteKey:
+    def test_delete_existing(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"v": 1})
+        assert delete_key(ns, "test/doc") is True
+
+        result = retrieve(ns, "test/doc")
+        assert result["found"] is False
+
+    def test_delete_nonexistent(self, test_account):
+        ns = test_account["namespace_id"]
+        assert delete_key(ns, "test/missing") is False
+
+    def test_delete_updates_namespace_stats(self, test_account):
+        ns = test_account["namespace_id"]
+        from human_memory.services.namespace_service import get_namespace_status
+        store(ns, "test/doc", {"v": 1})
+        status_before = get_namespace_status(ns)
+        assert status_before["document_count"] == 1
+
+        delete_key(ns, "test/doc")
+        status_after = get_namespace_status(ns)
+        assert status_after["document_count"] == 0
+        assert status_after["total_bytes"] == 0
+
+
+class TestNamespaceIsolation:
+    def test_different_namespaces_isolated(self):
+        """Critical invariant: namespace isolation at storage layer."""
+        from human_memory.services.account_service import create_account
+
+        acct1 = create_account("user1@example.com")
+        acct2 = create_account("user2@example.com")
+
+        store(acct1["namespace_id"], "test/doc", {"owner": "user1"})
+        store(acct2["namespace_id"], "test/doc", {"owner": "user2"})
+
+        doc1 = retrieve(acct1["namespace_id"], "test/doc")
+        doc2 = retrieve(acct2["namespace_id"], "test/doc")
+
+        assert doc1["value"]["owner"] == "user1"
+        assert doc2["value"]["owner"] == "user2"
+
+    def test_list_only_own_namespace(self):
+        from human_memory.services.account_service import create_account
+
+        acct1 = create_account("user1@example.com")
+        acct2 = create_account("user2@example.com")
+
+        store(acct1["namespace_id"], "test/doc", {"v": 1})
+
+        result = list_keys(acct2["namespace_id"])
+        assert result["total_count"] == 0

@@ -1,0 +1,10 @@
+.venv/
+data/
+__pycache__/
+*.pyc
+.env
+.git/
+docs/
+tests/
+*.md
+.DS_Store
