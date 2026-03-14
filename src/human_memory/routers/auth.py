@@ -7,6 +7,7 @@ from fastapi.templating import Jinja2Templates
 from human_memory.config import settings
 from human_memory.models.auth import LoginRequest, PATCreateRequest
 from human_memory.services import account_service, token_service
+from human_memory.services.email_service import is_smtp_configured, send_magic_link_email
 
 templates = Jinja2Templates(directory="templates")
 
@@ -46,12 +47,20 @@ async def login(request: LoginRequest):
     token = account_service.generate_magic_link_token(email)
     magic_link = f"{settings.BASE_URL}/auth/verify?token={token}"
 
-    # TODO: Send email via SMTP. For now, return the link in development.
-    return {
-        "status": "magic_link_sent",
-        "detail": "Check your email for a login link.",
-        "_dev_link": magic_link,  # Remove in production
-    }
+    response = {"status": "magic_link_sent", "detail": "Check your email for a login link."}
+
+    if is_smtp_configured():
+        sent = await send_magic_link_email(email, magic_link)
+        if not sent:
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to send login email. Please try again.",
+            )
+    else:
+        # Dev mode: return the link directly when SMTP is not configured
+        response["_dev_link"] = magic_link
+
+    return response
 
 
 @router.get("/auth/verify")
