@@ -10,7 +10,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth. 129 tests passing.
 
-**Phase 1.5: Planned, not started.** See `docs/phase-1.5-plan.md`. Adds issuer registration, admin endpoints, FTS5 search, briefing endpoint, MCP tool server, WAL archiving, observability. No broker integration yet.
+**Phase 1.5: Planned, not started.** See `docs/phase-1.5-plan.md`. Adds FTS5 search, briefing endpoint, MCP tool server, admin basics (backup, freeze), WAL integrity, observability. All standalone value — no AC/broker integration.
 
 ## Run & Test
 
@@ -57,7 +57,9 @@ Pattern: `{category}/{project}/{artifact}` — e.g. `travel/miami-2026/plan`
 Error codes: `invalid_key`, `invalid_json`, `metadata_too_large`, `document_too_large`, `quota_exceeded`, `document_count_exceeded`, `revision_mismatch`, `namespace_frozen`, `scope_insufficient`
 
 ### Scopes
-Only three: `memory:store`, `memory:retrieve`, `memory:list`. PATs can have any combination. Minimum one.
+Currently three: `memory:store`, `memory:retrieve`, `memory:list`. PATs can have any combination. Minimum one.
+
+Phase 1.5 adds `memory:search` (v2 §6.4: search needs its own consent level — discovery ≠ retrieval).
 
 ## Architecture (10 lines)
 
@@ -89,7 +91,7 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `src/human_memory/config.py` | All configurable settings |
 | `src/human_memory/routers/memory.py` | HTTP layer for memory endpoints |
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
-| `docs/phase-1.5-plan.md` | Next phase plan (6 steps) |
+| `docs/phase-1.5-plan.md` | Next phase plan (5 steps, audited against design docs) |
 
 ## Files to Skip
 
@@ -100,19 +102,61 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `docs/design/human-memory-design-notes.md` | Historical review notes (rounds 1-6) |
 | `docs/early-proposals/` | Pre-adversarial designs, historical only |
 | `docs/reviews/round7/` | Adversarial review, resolved and folded into v2 |
-| `docs/reviews/round8/` | Decision-forcing round, all decisions in v2 |
-| `docs/reviews/round9/` | Passport contract — paused, waiting on AC design |
+| `docs/reviews/round8/` | Decision-forcing round. Key decisions extracted into "Design Decisions" section above. |
+| `docs/reviews/round9/` | Passport contract — paused, waiting on AC design. Key constraint: AC defines integration, not HM. |
 
 If you need the design spec, read `docs/design/human-memory-service-design-v2.md` sections 6 (API), 8 (Storage), and 9 (Keys). Skip the rest unless specifically asked.
 
+## Design Decisions That Constrain Implementation
+
+These are locked decisions from the design docs and review rounds. **Do not contradict these.** If a plan or feature conflicts with one, the plan is wrong.
+
+### From v2 Design Doc
+
+| Section | Decision | Constraint |
+|---------|----------|------------|
+| §6.4 | Search gets its own consent level | New `memory:search` scope, NOT `memory:retrieve` |
+| §6.4 | Delete is human-only | No `/memory/delete` in agent API |
+| §6.3 | List returns metadata only, never values | Discovery endpoints (list, search) never return full document values |
+| §6.6 | Missing keys return 200 `found: false` | Never 404 |
+| §7.2 | Each operation has a token scope | store→`memory:store`, retrieve→`memory:retrieve`, list→`memory:list`, search→`memory:search` |
+| §8.3 | Canonical JSON on every store | `json.dumps(sort_keys=True, separators=(',',':'), ensure_ascii=False, allow_nan=False)` |
+| §8.6 | RPO ≤ 1 hour, integrity check on startup + weekly | WAL archiving to S3 required before beta |
+| §8.8 | Every operation audited | Audit log for store, retrieve, list, search, briefing. Never values. |
+| §13 #5 | List is a medium exfiltration vector | Search is worse — returns snippets. Mitigate with separate scope + audit + rate limits |
+
+### From Round 8 Synthesis (all 6 decisions unanimous)
+
+| Decision | What it means for HM standalone |
+|----------|---------------------------------|
+| D5: Prefix scoping | Tokens can carry `prefixes` array. `list` silently filters to authorized prefixes. Search must also filter. PATs currently don't use this — it's a Phase 2 broker concern, but search must be forward-compatible. |
+| D6: Email as Phase 1 anchor | `namespace_id` derived from email. Phase 2 introduces internal UUID. |
+| G6: Rate limiting | 60 stores/min, 120 retrieves/min, 120 lists/min per namespace. Already implemented. |
+
+### From Round 9 Synthesis (all 6 questions unanimous)
+
+| Decision | What it means for HM standalone |
+|----------|---------------------------------|
+| All Round 9 decisions | Relate to AC broker integration (Passport Presentation Contract). PAUSED — waiting on AC's Service Integration Standard. Do not pre-build. |
+| Critical realization | The Passport Contract is an AC document, not an HM document. AC defines integration; HM implements AC's standard. |
+
+### From strategic-direction.md
+
+| Decision | Constraint |
+|----------|------------|
+| "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
+| Phase ordering | Phase 1 = standalone PAT service. Phase 2 = AC integration. Phase 3+ = search, delete, second broker. |
+| Phase 1.5 reordering | Search, briefing, MCP pulled forward for standalone value. This is a deliberate deviation from the original phasing, documented in `phase-1.5-plan.md`. |
+
 ## What's Deferred (Don't Build This)
 
+- Issuer registration / multi-issuer auth (Phase 2 — AC defines this)
 - AgentCafe / broker integration (Phase 2)
-- MCP tool server (Phase 1.5 Step 4 — planned but not started)
 - Agent-facing delete endpoint (Phase 3)
 - Per-request broker signatures (Phase 2)
 - Account linking / namespace merging (Phase 2)
-- WAL archiving to S3 (Phase 1.5 Step 5)
+- Namespace migration / wipe (Phase 2)
+- WAL archiving to S3 (post Phase 1.5)
 - PostgreSQL migration (Phase 4)
 - Prefix scoping in tokens (Phase 2 — PATs get full namespace access)
 

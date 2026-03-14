@@ -1,56 +1,20 @@
-# Phase 1.5: Production-Ready Independent Service
+# Phase 1.5: Standalone Feature & Operational Readiness
 
-**Goal:** Make Human Memory robust enough that AC can onboard it as the first test case for their Service Integration Standard. HM must prove it works as a fully independent service before broker integration begins.
+**Goal:** Make Human Memory more useful for agents and more reliable for self-hosting. Every change in this phase delivers standalone value — a human using HM with agents via PATs benefits immediately.
 
-**Context:** AC team wants to stress test onboarding HM. Everything in this phase is HM-internal — no AC dependency.
+**Scope:** HM-internal only. No broker integration, no multi-issuer auth, no AC-specific infrastructure. If AC needs integration hooks later, AC's onboarding process will define them.
 
-**Scope note:** Several items here (admin endpoints, issuer registration, WAL archiving, observability) were listed in v2 §15 Phase 1 but deferred during initial implementation to ship a working PAT-only service faster. They are not new scope — they are Phase 1 completion items. Search (v2 Phase 3) and briefing (v2 Phase 2) are deliberately pulled forward because they increase HM's value as a standalone service for the AC onboarding test.
+**Context:** Several items here (WAL archiving, observability, admin basics) were deferred from Phase 1 to ship faster. Search and briefing are pulled forward from later phases because they make agents meaningfully smarter with HM today.
+
+**Design doc traceability:** This plan was audited against v2 §6–§9, §13–§15, Round 8 synthesis, Round 9 synthesis, and `strategic-direction.md`. All constraints below cite their source. The v2 design doc + Round 8/9 syntheses are the spec — this plan is a build order derived from them, not a parallel source of truth.
 
 ---
 
 ## Build Order
 
-### Step 1: Issuer Registration & Admin Foundation
+### Step 1: Search (FTS5)
 
-**Why first:** This is the foundational change that AC needs to onboard HM. AC must be able to register itself as an issuer and inspect namespace state. The issuer table also changes the auth middleware, which all other features depend on.
-
-**Database changes:**
-- New `issuers` table: `issuer_id` (PK), `name`, `public_key_pem`, `allowed_scopes_json`, `active` (bool), `created_at`
-- Auto-register `human-memory` as the built-in PAT issuer on startup (inserts into `issuers` with HM's own public key)
-
-**Auth middleware change:**
-- `validate_token` checks `iss` claim against `issuers` table
-- Unknown issuer → 401 `unknown_issuer`
-- Disabled issuer (`active = 0`) → 401 `issuer_disabled`
-- PATs continue to work because `human-memory` is a registered issuer
-- **Migration risk:** This changes the hot path for every API request. Must be backward-compatible — existing PATs with `iss: "human-memory"` must validate identically before and after.
-
-**Admin endpoints** (all require `ADMIN_API_KEY` header, not bearer tokens):
-- `POST /admin/issuers` — register a new issuer (id, name, public_key_pem, allowed_scopes)
-- `GET /admin/issuers` — list registered issuers
-- `DELETE /admin/issuers/{id}` — deactivate an issuer (soft delete, sets `active = 0`)
-- `POST /admin/namespace/{id}/set-writable` — freeze/thaw a namespace
-- `GET /admin/namespace/{id}/status` — writable, migration_state, doc count, bytes
-- `POST /admin/namespace/migrate` — move all entries from old → new namespace_id
-- `DELETE /admin/namespace/{id}` — full wipe (audit entries retained)
-- `POST /admin/backup` — triggers WAL checkpoint + copies DB to configurable backup path
-
-**Config:**
-- New env var: `ADMIN_API_KEY` (required in production, optional in dev)
-
-**Tests:**
-- PATs still validate after issuer table exists (backward-compat regression test)
-- Unknown issuer rejected
-- Disabled issuer rejected
-- Freeze blocks writes but allows reads
-- Migration moves all data atomically
-- Wipe removes entries but retains audit log
-- Issuer CRUD operations
-- Admin endpoints reject requests without valid API key
-
-### Step 2: Search (FTS5)
-
-Pulled forward from Phase 3 (v2 §15). High-value for agents — find relevant memories without knowing exact keys.
+**Why first:** The highest-value standalone feature. Agents currently need exact keys to find memories. Search lets them discover relevant content by meaning, which changes how useful HM is in practice.
 
 **Database changes:**
 - FTS5 virtual table using external content pattern (keeps FTS index synced with `memory_entries`):
@@ -60,25 +24,41 @@ Pulled forward from Phase 3 (v2 §15). High-value for agents — find relevant m
       content=memory_entries, content_rowid=rowid
   );
   ```
-- **Content extraction:** `value_text` is a flattened plaintext extraction of `value_json` (keys and string values only, no JSON structural characters). This prevents searches matching on `{`, `"`, `:` etc. Extraction happens at index time.
+- **Content extraction:** `value_text` is a flattened plaintext extraction of `value_json`. Extraction rules:
+  - **String values:** included as-is
+  - **Object keys:** included (they carry semantic meaning)
+  - **Numbers and booleans:** included as their string representation (`1500`, `true`)
+  - **Arrays:** each element extracted recursively
+  - **Nested objects:** keys and values extracted recursively, flattened
+  - **JSON structural characters** (`{`, `}`, `[`, `]`, `:`, `"`, `,`): excluded
+  - Extraction happens at index time, stored as space-separated tokens in `value_text`
 - Triggers or explicit calls to keep FTS synced on INSERT/UPDATE/DELETE
 
 **API:**
 - `POST /memory/search` — `{"query": "...", "limit": 20}` → ranked results with key, snippet, score, revision, size_bytes
+- **Search returns snippets, never full document values** (v2 §6.3 principle: discovery endpoints don't return values). Agent must call `retrieve` for the full document. This is also a consent boundary — `memory:search` ≠ `memory:retrieve`.
 - Namespace-isolated: query always includes `namespace_id` filter via JOIN with `memory_entries`
 - Rate limit: same as retrieve (120/min)
 
-**Scope decision — `memory:search` vs `memory:retrieve`:**
-- v2 §14 says search may need a "separate consent level"
-- **Decision for Phase 1.5:** Use `memory:retrieve` scope. Search is a form of retrieval. Adding a new scope now would break existing PATs. If a separate consent level is needed later (broker prefix-scoped tokens), it can be added as `memory:search` in Phase 2 without breaking the `memory:retrieve` path.
+**Security notes (v2 §13 Risk #5):**
+- Search is a larger exfiltration vector than `list` — it returns content snippets, not just key names. Mitigations:
+  - Separate `memory:search` scope (human must explicitly grant)
+  - Snippet-only results (not full values)
+  - Audit logging of every search query and result count
+  - Rate limiting (120/min)
+- **Forward-compat with prefix scoping (Round 8 D5):** When broker tokens with `prefixes` claims arrive in Phase 2, search results must be silently filtered to authorized prefixes — same as the `list` silent filtering requirement. Design the search query to accept a prefix filter from the auth layer.
+
+**Scope:** `memory:search` (new scope). The v2 design doc (§6.4) explicitly requires search to have "its own consent level" because search changes the product from state retrieval to discovery, increasing exfiltration surface. Existing PATs won't have this scope — humans must explicitly grant it when creating or updating tokens.
 
 **Bootstrap prompt update:** Add search to the agent instruction set.
 
-**Tests:** Indexing on store, deindexing on delete, FTS rebuild, namespace isolation in search results, content extraction quality, snippet generation, ranking.
+**Audit logging:** Search operations must be logged via `audit_service` — query text (not results), result count, namespace_id, token_jti. Consistent with v2 §8.8 (every operation audited).
 
-### Step 3: Briefing Endpoint
+**Tests:** Indexing on store, deindexing on delete, FTS rebuild, namespace isolation in search results, content extraction quality (numbers, nested objects, arrays), snippet generation, ranking, audit log entries created for searches, search does not return full values.
 
-Pulled forward from Phase 2 (v2 §15). Namespace summary for context injection — an agent calls this first to understand what's in memory.
+### Step 2: Briefing Endpoint
+
+Namespace summary for context injection — an agent calls this first to understand what's in memory.
 
 **API:**
 - `POST /memory/briefing` — returns structured summary:
@@ -93,18 +73,20 @@ Pulled forward from Phase 2 (v2 §15). Namespace summary for context injection �
 
 **Bootstrap prompt update:** Add briefing to the self-briefing pattern instructions.
 
-**Tests:** Accuracy of counts, prefix aggregation correctness, recency sorting, empty namespace case.
+**Audit logging:** Briefing requests logged via `audit_service` — operation "briefing", namespace_id, token_jti. Consistent with v2 §8.8.
 
-### Step 4: MCP Tool Server
+**Tests:** Accuracy of counts, prefix aggregation correctness, recency sorting, empty namespace case, audit log entries created for briefing requests.
 
-Expose Human Memory as a native MCP tool server using the actual MCP protocol specification (2025-03-26).
+### Step 3: MCP Tool Server
 
-**Protocol reality check (from the spec):**
+Expose Human Memory as a native MCP tool server. Any MCP-compatible client (Claude Desktop, Windsurf, etc.) can connect directly.
+
+**Protocol (MCP spec 2025-03-26):**
 - MCP uses **JSON-RPC 2.0**, NOT custom REST endpoints
 - Transport: **Streamable HTTP** — client POSTs JSON-RPC to a single endpoint; server responds with JSON-RPC (or SSE for streaming)
 - Lifecycle: `initialize` handshake with capability negotiation is required
 - Discovery: `tools/list` returns available tools; `tools/call` executes them
-- Auth: Bearer token in HTTP Authorization header (MCP recommends OAuth 2.1, but Bearer PATs are compatible)
+- Auth: Bearer token in HTTP Authorization header (Bearer PATs are compatible)
 
 **Implementation:**
 - Single endpoint: `POST /mcp` — handles all JSON-RPC 2.0 messages
@@ -129,22 +111,29 @@ Expose Human Memory as a native MCP tool server using the actual MCP protocol sp
 
 **Tests:** JSON-RPC protocol compliance, `tools/list` returns correct schemas, `tools/call` dispatches correctly, auth enforcement on tool calls, initialize handshake, unknown method returns proper JSON-RPC error.
 
-### Step 5: WAL Archiving & Integrity
+### Step 4: Admin Basics & WAL Integrity
 
-Operational readiness for real user data. Per v2 §8.6: "RPO ≤ 1 hour, RTO ≤ 4 hours."
+Operational readiness for self-hosting with real user data.
 
-**Implementation:**
+**Admin endpoints** (all require `ADMIN_API_KEY` header, not bearer tokens):
+- `POST /admin/backup` — triggers `PRAGMA wal_checkpoint(TRUNCATE)` + copies DB to configurable backup path
+- `GET /admin/namespace/{id}/status` — writable, migration_state, doc count, bytes
+- `POST /admin/namespace/{id}/set-writable` — freeze/thaw a namespace
+
+**WAL integrity:**
 - `PRAGMA integrity_check` on startup — **already exists in `init_database()`** ✓
+- `PRAGMA integrity_check` periodically (v2 §8.6: "on startup and weekly"). Run via admin endpoint or background timer.
 - WAL checkpoint on graceful shutdown (add to FastAPI lifespan shutdown hook)
 - Enhanced health endpoint: DB file size, WAL file size, last checkpoint time, uptime
-- `POST /admin/backup` (added in Step 1) triggers `PRAGMA wal_checkpoint(TRUNCATE)` + file copy
-- Document the backup/restore procedure in README
 
-**What's NOT in Phase 1.5:** Automated 5-minute WAL archiving to S3. That requires an object storage dependency and a background scheduler. Document the manual backup procedure now; automate in pre-production.
+**Config:**
+- New env var: `ADMIN_API_KEY` (required in production, optional in dev)
 
-**Tests:** Integrity check passes on clean DB, backup creates a valid copy that can be opened independently, graceful shutdown checkpoints WAL.
+**What's NOT in Phase 1.5:** Automated WAL archiving to S3. v2 §8.6 specifies "WAL archived to object storage every 5 minutes" and `strategic-direction.md` OQ-17 says "documented + tested before beta." Phase 1.5 delivers the manual backup procedure and admin endpoint; automated archiving is required before beta but not in this phase.
 
-### Step 6: Observability Upgrades
+**Tests:** Backup creates a valid copy, graceful shutdown checkpoints WAL, admin endpoints reject requests without valid API key, freeze blocks writes but allows reads.
+
+### Step 5: Observability Upgrades
 
 Structured logging → queryable operational metrics.
 
@@ -152,11 +141,10 @@ Structured logging → queryable operational metrics.
 - In-memory counters (thread-safe `collections.Counter`):
   - Per-operation: `store_count`, `retrieve_count`, `list_count`, `search_count`, `briefing_count`
   - Per-status: `status_2xx`, `status_4xx`, `status_5xx`
-- Enhanced `/health` endpoint returns: version, uptime, operation counts, error counts, DB size, registered issuer count
-- Startup banner: version, config summary (DB path, key path, SMTP configured?, admin key set?), registered issuers
-- Per-namespace storage tracking already exists via `/admin/namespace/{id}/status` (Step 1)
+- Enhanced `/health` endpoint returns: version, uptime, operation counts, error counts, DB size
+- Startup banner: version, config summary (DB path, key path, SMTP configured?, admin key set?)
 
-**What's NOT in Phase 1.5:** Latency percentile histograms (p50/p95/p99). These require either a time-series library or a custom streaming percentile implementation. The structured logging already captures per-request latency — percentiles can be computed from log aggregation. Defer the in-process histogram to avoid unnecessary complexity.
+**What's NOT in Phase 1.5:** Latency percentile histograms. Structured logging already captures per-request latency — percentiles can be computed from log aggregation.
 
 **Tests:** Counters increment correctly, health endpoint returns expected fields, startup banner logs.
 
@@ -166,22 +154,10 @@ Structured logging → queryable operational metrics.
 
 | Package | Purpose | Required? |
 |---------|---------|-----------|
-| `mcp[cli]` | MCP SDK for Python (FastMCP, JSON-RPC dispatch) | Recommended for Step 4 |
+| `mcp[cli]` | MCP SDK for Python (FastMCP, JSON-RPC dispatch) | Recommended for Step 3 |
 | FTS5 | SQLite extension for full-text search | Built into Python 3.12's sqlite3 module (verify at build time) |
 
 **FTS5 availability note:** FTS5 is compiled into the default Python 3.12 sqlite3 module on macOS and most Linux distributions. Verify with: `python -c "import sqlite3; c=sqlite3.connect(':memory:'); c.execute('CREATE VIRTUAL TABLE t USING fts5(x)')"`. If unavailable, the Docker image must use a Python build with FTS5 enabled.
-
----
-
-## What This Enables for AC
-
-After Phase 1.5, HM offers AC:
-1. **Issuer registration** — AC can register itself as an issuer (via admin API) before the full Passport Contract spec is finalized. This is the literal first step in onboarding.
-2. **Admin API** — AC can query namespace status, freeze namespaces, and inspect the service's operational state.
-3. **MCP discovery** — AC (or any MCP client) can auto-discover HM's tool capabilities via the standard MCP protocol.
-4. **Search** — Agents routed through AC get semantic key discovery, a differentiator over raw key-based access.
-5. **Briefing** — Context injection for AC's agent orchestration layer. Agents self-orient before acting.
-6. **Operational maturity** — Backup, integrity checks, observability prove HM is production-grade and ready for real user data.
 
 ---
 
@@ -189,14 +165,28 @@ After Phase 1.5, HM offers AC:
 
 | Step | Description | Depends On | Why This Order |
 |------|-------------|------------|----------------|
-| 1 | Issuer registration + admin endpoints | Phase 1 | Foundation — changes auth middleware, AC needs this first |
-| 2 | Search (FTS5) | Phase 1 storage | New capability, independent of Step 1 |
-| 3 | Briefing endpoint | Phase 1 API | New capability, independent of Steps 1–2 |
-| 4 | MCP tool server | Steps 2, 3 | MCP should advertise all tools including search + briefing |
-| 5 | WAL archiving & integrity | Phase 1 storage | Operational readiness |
-| 6 | Observability upgrades | All | Polish, can be incremental |
+| 1 | Search (FTS5) | Phase 1 storage | Highest standalone value for agents |
+| 2 | Briefing endpoint | Phase 1 API | Independent of Step 1, high agent value |
+| 3 | MCP tool server | Steps 1, 2 | MCP should advertise all tools including search + briefing |
+| 4 | Admin basics & WAL integrity | Phase 1 | Operational readiness, independent of 1–3 |
+| 5 | Observability upgrades | All | Polish, can be incremental |
 
-**Step 1 is sequential** — it changes the auth hot path and must be verified before other work proceeds. **Steps 2–3 can run in parallel** after Step 1 lands. **Step 4 depends on 2–3** so the MCP tool list is complete. **Steps 5–6** are operational polish and can be interleaved.
+**Steps 1–2 can run in parallel** — they're independent features. **Step 3 depends on 1–2** so the MCP tool list is complete. **Steps 4–5** are operational and can be interleaved with anything.
+
+---
+
+## What's Deferred to Phase 2 (AC Integration)
+
+These will be defined by AC's onboarding process, not pre-built by HM:
+
+- Issuer registration / multi-issuer auth
+- Namespace migration between issuer-controlled namespaces
+- Namespace wipe (admin-level destructive operation)
+- Broker token validation
+- Per-request signed artifacts (Round 9 Q5)
+- Account linking / namespace merging
+- Prefix scoping in tokens (Round 8 D5 — search must be forward-compatible with this)
+- Automated WAL archiving to S3 (required before beta per v2 §8.6)
 
 ---
 
@@ -204,10 +194,11 @@ After Phase 1.5, HM offers AC:
 
 | Decision | Rationale | Reversible? |
 |----------|-----------|-------------|
-| Pull search from Phase 3 to Phase 1.5 | High agent value, self-contained, no external deps | Yes — additive endpoint |
-| Pull briefing from Phase 2 to Phase 1.5 | Enables AC's orchestration layer | Yes — additive endpoint |
-| Use `memory:retrieve` scope for search (not new `memory:search`) | Avoids breaking existing PATs; can add `memory:search` later | Yes — additive |
+| Search as Step 1 (not issuer registration) | Standalone value over integration prep. Pulled from Phase 3 (v2 §15) / Phase 3+ (strategic-direction.md). | Yes — order is flexible |
+| New `memory:search` scope (not `memory:retrieve`) | v2 §6.4: search needs its own consent level — discovery ≠ retrieval | No — design decision from v2 |
 | Use MCP Python SDK (not hand-rolled JSON-RPC) | Protocol correctness, schema generation, future-proof | Yes — SDK is a thin wrapper |
+| Admin endpoints scoped to basics (backup, status, freeze) | Full admin suite deferred until AC defines integration needs | Yes — additive |
+| Defer issuer registration to Phase 2 | AC should define its own integration surface | Yes — additive |
 | Defer latency histograms | Structured logs already capture per-request latency | Yes — add later |
-| Defer automated S3 WAL archiving | Requires object storage dependency; manual backup sufficient for now | Yes — add pre-production |
+| Defer automated S3 WAL archiving | Requires object storage dependency; manual backup sufficient for now. Required before beta (v2 §8.6). | Yes — add pre-beta |
 | FTS5 content extraction (not raw JSON indexing) | Raw JSON indexing produces garbage search results | No — must be correct from the start |
