@@ -1,0 +1,139 @@
+"""Auth routes: magic link login/signup, session management, PAT CRUD (Steps 8–9)."""
+
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from human_memory.config import settings
+from human_memory.models.auth import LoginRequest, PATCreateRequest
+from human_memory.services import account_service, token_service
+
+templates = Jinja2Templates(directory="templates")
+
+router = APIRouter(tags=["auth"])
+
+
+def _get_session_account(session_id: str | None = Cookie(None, alias="hm_session")):
+    """Dependency: get account from session cookie or raise 401."""
+    if not session_id:
+        return None
+    session = account_service.validate_session(session_id)
+    if not session:
+        return None
+    account = account_service.get_account_by_id(session["account_id"])
+    return account
+
+
+def _require_session(account=Depends(_get_session_account)):
+    """Dependency: require valid session."""
+    if account is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return account
+
+
+# --- Magic Link Auth ---
+
+@router.get("/auth/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    """Render the login page."""
+    return templates.TemplateResponse("auth/login.html", {"request": request, "account": None})
+
+
+@router.post("/auth/login")
+async def login(request: LoginRequest):
+    """Send a magic link to the provided email."""
+    email = account_service.normalize_email(request.email)
+    token = account_service.generate_magic_link_token(email)
+    magic_link = f"{settings.BASE_URL}/auth/verify?token={token}"
+
+    # TODO: Send email via SMTP. For now, return the link in development.
+    return {
+        "status": "magic_link_sent",
+        "detail": "Check your email for a login link.",
+        "_dev_link": magic_link,  # Remove in production
+    }
+
+
+@router.get("/auth/verify")
+async def verify_magic_link(token: str):
+    """Verify a magic link token, create account if needed, set session cookie."""
+    email = account_service.verify_magic_link_token(token)
+    if email is None:
+        raise HTTPException(status_code=400, detail="Invalid or expired magic link")
+
+    # Get or create account
+    account = account_service.get_account_by_email(email)
+    if account is None:
+        account = account_service.create_account(email)
+
+    # Create session
+    session = account_service.create_session(account["id"])
+
+    response = RedirectResponse(url="/dashboard", status_code=303)
+    response.set_cookie(
+        key="hm_session",
+        value=session["session_id"],
+        httponly=True,
+        samesite="lax",
+        max_age=settings.SESSION_EXPIRY,
+        secure=settings.BASE_URL.startswith("https"),
+    )
+    return response
+
+
+@router.post("/auth/logout")
+async def logout(session_id: str | None = Cookie(None, alias="hm_session")):
+    """Clear session cookie and delete session."""
+    if session_id:
+        account_service.delete_session(session_id)
+    response = RedirectResponse(url="/auth/login", status_code=303)
+    response.delete_cookie("hm_session")
+    return response
+
+
+# --- PAT Management (API) ---
+
+@router.post("/api/tokens")
+async def create_pat(
+    request: PATCreateRequest,
+    account=Depends(_require_session),
+):
+    """Create a new Personal Access Token. Token value displayed once."""
+    try:
+        token_str, jti, expires_at = token_service.create_pat(
+            account_id=account["id"],
+            namespace_id=account["namespace_id"],
+            scopes=request.scopes,
+            name=request.name,
+            expires_in_days=request.expires_in_days,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    return {
+        "token": token_str,
+        "jti": jti,
+        "name": request.name,
+        "scopes": request.scopes,
+        "expires_at": expires_at,
+    }
+
+
+@router.get("/api/tokens")
+async def list_pats(account=Depends(_require_session)):
+    """List all active PATs for the current account."""
+    pats = token_service.list_pats_for_account(account["id"])
+    return {"tokens": pats}
+
+
+@router.post("/api/tokens/{jti}/revoke")
+async def revoke_pat(jti: str, account=Depends(_require_session)):
+    """Revoke a PAT by its jti."""
+    # Verify the PAT belongs to this account
+    pats = token_service.list_pats_for_account(account["id"])
+    pat = next((p for p in pats if p["jti"] == jti), None)
+    if pat is None:
+        raise HTTPException(status_code=404, detail="Token not found")
+
+    token_service.revoke_token(jti, pat["expires_at"])
+    return {"status": "revoked", "jti": jti}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Audit Trail — Human Memory{% endblock %}
+{% block content %}
+<h1>Audit Trail</h1>
+
+{% if entries %}
+<div class="card">
+    <table>
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Operation</th>
+                <th>Key</th>
+                <th>Size</th>
+                <th>Result</th>
+                <th>Token</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for entry in entries %}
+            <tr>
+                <td style="color: var(--text-muted); font-size: 0.8rem;">{{ entry.timestamp }}</td>
+                <td><span class="badge badge-muted">{{ entry.operation }}</span></td>
+                <td class="key-path">{{ entry.key or '—' }}</td>
+                <td>{% if entry.size_bytes %}{{ "%.1f"|format(entry.size_bytes / 1024) }} KB{% else %}—{% endif %}</td>
+                <td><span class="badge {% if entry.result == 'success' %}badge-success{% else %}badge-warning{% endif %}">{{ entry.result }}</span></td>
+                <td style="color: var(--text-muted); font-size: 0.75rem;"><code>{{ entry.token_jti or '—' }}</code></td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if next_cursor %}
+<div class="pagination">
+    <a href="/dashboard/audit?cursor={{ next_cursor }}" class="btn btn-primary btn-sm">Older →</a>
+</div>
+{% endif %}
+
+{% else %}
+<div class="card empty-state">
+    <p>No audit entries yet.</p>
+</div>
+{% endif %}
+{% endblock %}

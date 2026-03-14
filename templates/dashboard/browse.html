@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Browse — Human Memory{% endblock %}
+{% block content %}
+<h1>Browse Keys</h1>
+
+<form class="filter-bar" method="get" action="/dashboard/browse">
+    <input type="text" name="prefix" value="{{ current_prefix }}" placeholder="Filter by prefix (e.g. travel/)">
+    <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+    {% if current_prefix %}
+    <a href="/dashboard/browse" class="btn btn-sm" style="color: var(--text-muted);">Clear</a>
+    {% endif %}
+</form>
+
+<p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1rem;">
+    {{ total_count }} document{{ 's' if total_count != 1 else '' }}{% if current_prefix %} matching <code>{{ current_prefix }}*</code>{% endif %}
+</p>
+
+{% if keys %}
+<div class="card">
+    <table>
+        <thead>
+            <tr>
+                <th>Key</th>
+                <th>Revision</th>
+                <th>Size</th>
+                <th>Updated</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for entry in keys %}
+            <tr>
+                <td><a href="/dashboard/document/{{ entry.key }}" class="key-path">{{ entry.key }}</a></td>
+                <td>{{ entry.revision }}</td>
+                <td>{{ "%.1f"|format(entry.size_bytes / 1024) }} KB</td>
+                <td style="color: var(--text-muted);">{{ entry.updated_at }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if next_cursor %}
+<div class="pagination">
+    <a href="/dashboard/browse?prefix={{ current_prefix }}&cursor={{ next_cursor }}" class="btn btn-primary btn-sm">Next Page →</a>
+</div>
+{% endif %}
+
+{% else %}
+<div class="card empty-state">
+    <p>No documents found{% if current_prefix %} matching <code>{{ current_prefix }}*</code>{% endif %}.</p>
+</div>
+{% endif %}
+{% endblock %}

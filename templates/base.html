@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Human Memory{% endblock %}</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand"><a href="/dashboard">Human Memory</a></div>
+        {% if account %}
+        <div class="nav-links">
+            <a href="/dashboard">Overview</a>
+            <a href="/dashboard/browse">Browse</a>
+            <a href="/dashboard/tokens">Tokens</a>
+            <a href="/dashboard/audit">Audit</a>
+            <a href="/dashboard/setup">Setup</a>
+            <form method="post" action="/auth/logout" class="nav-logout">
+                <button type="submit">Logout</button>
+            </form>
+        </div>
+        {% endif %}
+    </nav>
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

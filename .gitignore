@@ -1,0 +1,17 @@
+# Runtime & secrets
+data/
+.env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.DS_Store
+
+# Superseded design docs (v2 + strategic-direction are the source of truth)
+docs/design/human-memory-design-notes.md
+docs/design/human-memory-service-design-v1.md
+docs/design/human-memory-service-design-v1.1.md
+docs/design/human-memory-independence-proposal.md

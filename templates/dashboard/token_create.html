@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Create Token — Human Memory{% endblock %}
+{% block content %}
+<h1>Create Personal Access Token</h1>
+
+<div class="card" style="max-width: 500px;">
+    <form id="create-token-form">
+        <div class="form-group">
+            <label for="name">Token Name</label>
+            <input type="text" id="name" name="name" required placeholder="e.g., Claude agent, Travel planner">
+        </div>
+
+        <div class="form-group">
+            <label>Scopes</label>
+            <div class="checkbox-group">
+                <label><input type="checkbox" name="scopes" value="memory:store" checked> memory:store</label>
+                <label><input type="checkbox" name="scopes" value="memory:retrieve" checked> memory:retrieve</label>
+                <label><input type="checkbox" name="scopes" value="memory:list" checked> memory:list</label>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="expires">Expires In</label>
+            <select id="expires" name="expires_in_days">
+                <option value="30">30 days</option>
+                <option value="90" selected>90 days</option>
+                <option value="180">180 days</option>
+                <option value="365">365 days</option>
+            </select>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Create Token</button>
+    </form>
+</div>
+
+<div id="token-result" style="display: none; margin-top: 1.5rem; max-width: 500px;">
+    <div class="card" style="border-color: var(--accent);">
+        <div class="card-title">Token Created — Copy It Now</div>
+        <p style="color: var(--warning); font-size: 0.85rem; margin-bottom: 0.75rem;">
+            This token will only be shown once. Copy it now and store it securely.
+        </p>
+        <div class="token-display" id="token-value"></div>
+        <button class="btn btn-primary btn-sm" onclick="copyToken()" style="margin-top: 0.5rem;">Copy to Clipboard</button>
+    </div>
+</div>
+
+<script>
+document.getElementById('create-token-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const name = form.querySelector('#name').value;
+    const scopes = Array.from(form.querySelectorAll('input[name=scopes]:checked')).map(cb => cb.value);
+    const expires_in_days = parseInt(form.querySelector('#expires').value);
+
+    if (scopes.length === 0) {
+        alert('Select at least one scope');
+        return;
+    }
+
+    const resp = await fetch('/api/tokens', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, scopes, expires_in_days }),
+    });
+
+    if (!resp.ok) {
+        const err = await resp.json();
+        alert('Error: ' + (err.detail || JSON.stringify(err)));
+        return;
+    }
+
+    const data = await resp.json();
+    document.getElementById('token-value').textContent = data.token;
+    document.getElementById('token-result').style.display = 'block';
+    form.style.display = 'none';
+});
+
+function copyToken() {
+    const text = document.getElementById('token-value').textContent;
+    navigator.clipboard.writeText(text).then(() => {
+        const btn = event.target;
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy to Clipboard', 2000);
+    });
+}
+</script>
+{% endblock %}

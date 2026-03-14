@@ -2,7 +2,13 @@
 
 Concrete step-by-step flows for the primary scenarios. Gaps are stated where they exist.
 
-**Architectural context:** AgentCafe is an API Gateway. Human Memory registers with AgentCafe as a service (through the company onboarding wizard). For broker-mediated access, agents call AgentCafe (`POST /cafe/order`), and AgentCafe proxies to HM's backend. Agents never call HM directly in the broker path. For direct access, agents call HM's REST API with a Personal Access Token (PAT).
+**Architectural context:** AgentCafe is an API Gateway — a service that agents call, not a platform that spawns or manages agents. Human Memory registers with AgentCafe as a service (through the company onboarding wizard). AgentCafe publishes a semantic Menu (`GET /cafe/menu`) that any agent can browse. Agents order through AgentCafe (`POST /cafe/order`) with a Passport, and AgentCafe proxies to HM's backend. Agents never call HM directly in the broker path.
+
+AgentCafe uses a two-tier Passport system: **Tier-1** (read-only, agent self-requests via `POST /passport/register` — no human involved) for browsing the Menu, and **Tier-2** (write-scope, requires human consent) for ordering actions marked `human_authorization_required: true`. Tier-2 tokens are short-lived (5–60 minutes depending on risk tier).
+
+**Agents are ephemeral and have no built-in knowledge of AgentCafe.** Whoever creates the agent (human, parent agent, platform) must include AgentCafe's URL and instructions in the agent's prompt or tool configuration. The agent only knows what it was told.
+
+For direct access (no broker), agents call HM's REST API with a Personal Access Token (PAT).
 
 ---
 
@@ -23,35 +29,40 @@ The human previously created a PAT from their HM dashboard and pasted it into th
 
 ### 1b. Via AgentCafe — human already authorized
 
-The human previously authorized Human Memory access through AgentCafe.
+The human previously approved a consent policy or Company Card for Human Memory through AgentCafe.
 
-1. Human gives a task to an agent on AgentCafe.
-2. Agent discovers memory is available (via platform tool registry or MCP).
-3. Agent calls `POST /cafe/order` with `service_id: "human-memory"`, `action_id: "store"` (or `retrieve`, `list`), passport, and inputs.
-4. AgentCafe validates the Passport and checks: does this human have an active Human Memory authorization? **Yes.**
-5. AgentCafe proxies the request to HM's backend, including the human's identity claim and a trusted service token.
-6. HM validates the service token, extracts the human identifier, derives namespace_id, executes the operation.
-7. AgentCafe returns the result to the agent.
+1. Human gives a task to an agent. The agent's prompt/tool config includes AgentCafe's URL and instructions (provided by whoever created the agent).
+2. Agent registers with AgentCafe (`POST /passport/register`) → receives a Tier-1 (read-only) passport.
+3. Agent browses the Menu (`GET /cafe/menu`) → sees Human Memory listed as a service with actions `store`, `retrieve`, `list`. Each action's `cost` field includes `human_authorization_required: true`.
+4. Agent needs a Tier-2 passport for these actions. Because the human has an active Company Card or prior consent policy for Human Memory, the agent obtains a Tier-2 passport without human interaction (via Card token issuance or consent refresh).
+5. Agent calls `POST /cafe/order` with `service_id: "human-memory"`, `action_id: "store"` (or `retrieve`, `list`), Tier-2 passport, and inputs.
+6. AgentCafe validates the Tier-2 passport, confirms scope. Proxies the request to HM's backend, including the human's identity claim and a trusted service token.
+7. HM validates the service token, extracts the human identifier, derives namespace_id, executes the operation.
+8. AgentCafe returns the result to the agent.
 
-**UX for the human:** Invisible. They authorized once before. Agents just work.
+**UX for the human:** Invisible. The standing authorization (Company Card or prior consent policy) covers it. No re-approval needed.
 
 ### 1c. Via AgentCafe — human has NOT yet authorized
 
-1. Human gives a task to an agent on AgentCafe.
-2. Agent discovers memory is available, decides to use it.
-3. Agent calls `POST /cafe/order` with `service_id: "human-memory"`.
-4. AgentCafe checks: does this human have an active Human Memory authorization? **No.** The Human Memory menu entry has `human_authorization_required: true`.
-5. AgentCafe tells the agent: authorization required.
-6. Agent tells the human: "I'd like to save this work to your Human Memory so future agents can use it. You'll need to authorize memory access."
-7. AgentCafe presents its consent screen (within its own UX).
+1. Human gives a task to an agent. The agent's prompt/tool config includes AgentCafe's URL and instructions (same precondition as 1b).
+2. Agent registers with AgentCafe (`POST /passport/register`) → receives a Tier-1 passport.
+3. Agent browses the Menu (`GET /cafe/menu`) → sees Human Memory with `human_authorization_required: true` on its actions.
+4. Agent needs a Tier-2 passport. Initiates the consent flow (`POST /consents/initiate` with `service_id: "human-memory"`, `action_id: "store"`, Tier-1 passport in Authorization header).
+5. AgentCafe checks: does this human have an active consent policy or Company Card for Human Memory? **No.**
+6. AgentCafe returns a `consent_id` and an approval URL (`/authorize/{consent_id}`).
+7. Agent presents the link to the human: "I'd like to save this work to your Human Memory so future agents can use it. Please approve access: [link]"
+8. Human opens the link → sees AgentCafe's consent page with the requested operations, risk tier, duration, and limits.
 
-**GAP — Consent screen content and ownership:** The HM design doc (§7.4) defines required consent text elements. How these get into AgentCafe's consent screen is unresolved. Options: (a) AgentCafe displays HM's required text as part of the standard consent flow, (b) the company onboarding wizard captures the required consent language and AgentCafe templates it in, (c) AgentCafe links to HM's terms. This is a general AgentCafe onboarding concern, not HM-specific.
+**GAP — Consent screen content and ownership:** The HM design doc (§7.4) defines required consent text elements (operations, delete policy, storage limits, revocation terms, durability disclaimer). How these get into AgentCafe's consent page is unresolved. Options: (a) AgentCafe displays HM's required text as part of the standard consent flow, (b) the company onboarding wizard captures the required consent language and AgentCafe templates it in, (c) AgentCafe links to HM's terms. This is a general AgentCafe onboarding concern, not HM-specific.
 
-8. Human clicks Approve.
-9. AgentCafe records the authorization. Proxies the original request to HM's backend with the human's identity claim and trusted service token.
-10. HM validates, derives namespace_id, executes the operation.
+9. Human clicks Approve (with passkey assertion on AgentCafe).
+10. Agent exchanges the approved consent for a Tier-2 passport (`POST /consents/exchange`).
+11. Agent calls `POST /cafe/order` with `service_id: "human-memory"`, `action_id: "store"`, Tier-2 passport, and inputs.
+12. AgentCafe validates the Tier-2 passport, confirms scope. Proxies the request to HM's backend with the human's identity claim and trusted service token.
+13. HM validates, derives namespace_id, executes the operation.
+14. AgentCafe returns the result to the agent.
 
-**HM never authenticates the human in this path.** AgentCafe verified human intent — that's the gateway's job. HM trusts the registered service relationship.
+**HM never authenticates the human in this path.** AgentCafe verified human intent via its consent flow. HM trusts the registered service relationship.
 
 ---
 
@@ -61,14 +72,12 @@ The human has never used Human Memory. No account, no namespace.
 
 ### 2a. Via AgentCafe (first time)
 
-1. Human gives a task to an agent on AgentCafe.
-2. Agent wants to store results.
-3. Agent calls `POST /cafe/order` with `service_id: "human-memory"`, `action_id: "store"`.
-4. AgentCafe checks: authorization? **No.** `human_authorization_required: true`.
-5. Consent flow (same as 1c, steps 6–8).
-6. Human clicks Approve.
-7. AgentCafe proxies to HM with the human's identity claim and trusted service token.
-8. HM validates the token, derives namespace_id from the identity claim, **creates the namespace on first write**, executes the operation.
+1. Human gives a task to an agent. The agent's prompt/tool config includes AgentCafe's URL and instructions.
+2. Agent registers, browses Menu, finds Human Memory (same as 1c, steps 1–3).
+3. Agent wants to store results. Consent flow (same as 1c, steps 4–10) → agent obtains a Tier-2 passport.
+4. Agent calls `POST /cafe/order` with `service_id: "human-memory"`, `action_id: "store"`, Tier-2 passport, and inputs.
+5. AgentCafe proxies to HM with the human's identity claim and trusted service token.
+6. HM validates the token, derives namespace_id from the identity claim, **creates the namespace on first write**, executes the operation.
 
 **The human does NOT need an HM account for this path.** The namespace is created automatically. The gateway verified the human. HM trusts the gateway.
 
@@ -175,7 +184,7 @@ This mapping determines what identity claim AgentCafe includes in proxied reques
 | | AgentCafe proxy path | Direct path (PAT) |
 |---|---|---|
 | **How agent reaches HM** | Agent → AgentCafe → HM | Agent → HM |
-| **Auth** | AgentCafe Passport + trusted service token | PAT (self-issued by HM) |
+| **Auth** | AgentCafe Tier-2 Passport + trusted service token | PAT (self-issued by HM) |
 | **Who verifies the human** | AgentCafe | HM (at PAT creation) |
 | **HM account required?** | No | Yes |
 | **Human effort (first time)** | Click Approve | Create account + create PAT + paste into config |
@@ -186,10 +195,10 @@ This mapping determines what identity claim AgentCafe includes in proxied reques
 
 | Gap | Where | Notes |
 |-----|-------|-------|
-| **Consent screen content/ownership** | 1c | How does HM's required consent language get into AgentCafe's consent UI? General onboarding wizard concern. |
+| **Consent screen content/ownership** | 1c.8 | How does HM's required consent language get into AgentCafe's consent page? General onboarding wizard concern. |
 | **Revocation mechanism for proxied requests** | 3c | How does HM reject proxied requests when a human revokes a platform via dashboard? |
 | **PAT scope granularity and TTL constraints** | 3d | What scopes are available? Max TTL? |
 | **Human write/edit from dashboard** | 3e | Control plane only, or also an editor? |
 | **Identity mapping in onboarding wizard** | 4a | Company tells AgentCafe how to match users. Not yet part of the onboarding wizard design. |
 | **Manual namespace linking** | 4b | Fallback when automatic email-based linking fails. |
-| **Trusted service token format** | 1b, 2a | What does the token that AgentCafe sends to HM's backend look like? How does it carry the human identifier? |
+| **Trusted service token format** | 1b.6, 1c.12, 2a.5 | What does the token that AgentCafe sends to HM's backend look like? How does it carry the human identifier? |

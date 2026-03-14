@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Login — Human Memory{% endblock %}
+{% block content %}
+<div class="auth-container">
+    <h1>Human Memory</h1>
+    <div class="card">
+        <form id="login-form">
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" required placeholder="you@example.com">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">Send Magic Link</button>
+        </form>
+        <div id="success-msg" style="display: none; text-align: center; margin-top: 1rem;">
+            <p style="color: var(--success);">Check your email for a login link.</p>
+            <p id="dev-link" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem;"></p>
+        </div>
+    </div>
+    <p style="text-align: center; color: var(--text-muted); font-size: 0.8rem; margin-top: 1rem;">
+        No account? One will be created automatically.
+    </p>
+</div>
+
+<script>
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('email').value;
+
+    const resp = await fetch('/auth/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ email }),
+    });
+
+    if (resp.ok) {
+        const data = await resp.json();
+        document.getElementById('login-form').style.display = 'none';
+        document.getElementById('success-msg').style.display = 'block';
+        if (data._dev_link) {
+            document.getElementById('dev-link').innerHTML =
+                'Dev mode: <a href="' + data._dev_link + '">Click here to verify</a>';
+        }
+    }
+});
+</script>
+{% endblock %}

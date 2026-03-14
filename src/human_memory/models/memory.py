@@ -1,0 +1,67 @@
+"""Pydantic models for memory API request/response bodies (v2 §6)."""
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+# --- Requests ---
+
+class StoreRequest(BaseModel):
+    key: str = Field(..., description="Document key. Must match ^[a-z0-9][a-z0-9/_-]{2,127}$")
+    value: Any = Field(..., description="JSON document (max 256 KB after canonicalization)")
+    if_revision: int | None = Field(
+        None, description="Optimistic concurrency check. Omit for unconditional write."
+    )
+    metadata: dict[str, Any] | None = Field(
+        None,
+        description="Advisory caller-reported metadata. Max 2 KB, primitive values only.",
+    )
+
+
+class RetrieveRequest(BaseModel):
+    key: str = Field(..., description="Document key to retrieve")
+
+
+class ListRequest(BaseModel):
+    prefix: str | None = Field(None, description="Optional prefix filter")
+    limit: int = Field(50, ge=1, le=200, description="Page size (max 200)")
+    cursor: str | None = Field(None, description="Opaque pagination cursor")
+
+
+# --- Responses ---
+
+class StoreResponse(BaseModel):
+    status: str = "stored"
+    key: str
+    revision: int
+    size_bytes: int
+
+
+class RetrieveResponseFound(BaseModel):
+    found: bool = True
+    key: str
+    revision: int
+    value: Any
+    size_bytes: int
+    updated_at: str
+    metadata: dict[str, Any] | None = None
+
+
+class RetrieveResponseNotFound(BaseModel):
+    found: bool = False
+    key: str
+
+
+class ListKeyEntry(BaseModel):
+    key: str
+    revision: int
+    size_bytes: int
+    updated_at: str
+    metadata: dict[str, Any] | None = None
+
+
+class ListResponse(BaseModel):
+    keys: list[ListKeyEntry]
+    next_cursor: str | None = None
+    total_count: int

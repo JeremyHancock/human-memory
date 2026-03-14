@@ -1,0 +1,400 @@
+"""Core memory operations: store, retrieve, list (Step 5)."""
+
+import base64
+import json
+import uuid
+from typing import Any
+
+from human_memory.database import get_connection
+from human_memory.services import audit_service, namespace_service
+from human_memory.utils.json_canon import (
+    CanonicalizationError,
+    canonical_size_bytes,
+    validate_key,
+    validate_metadata,
+)
+
+
+class MemoryOperationError(Exception):
+    """Base error for memory operations."""
+
+    def __init__(self, error_code: str, detail: str, status_code: int = 400, extra: dict | None = None):
+        self.error_code = error_code
+        self.detail = detail
+        self.status_code = status_code
+        self.extra = extra or {}
+        super().__init__(detail)
+
+
+def store(
+    namespace_id: str,
+    key: str,
+    value: Any,
+    metadata: dict[str, Any] | None = None,
+    if_revision: int | None = None,
+    issuer_id: str = "human-memory",
+    token_jti: str | None = None,
+) -> dict:
+    """Store a JSON document at a key. Returns store response dict.
+
+    Raises MemoryOperationError for all validation/quota/revision failures.
+    """
+    # Validate key
+    key_error = validate_key(key)
+    if key_error:
+        raise MemoryOperationError("invalid_key", key_error, status_code=422)
+
+    # Validate metadata
+    meta_error = validate_metadata(metadata)
+    if meta_error:
+        raise MemoryOperationError("metadata_too_large", meta_error, status_code=413)
+
+    # Canonicalize value
+    try:
+        canonical_json, size_bytes = canonical_size_bytes(value)
+    except CanonicalizationError as e:
+        raise MemoryOperationError("invalid_json", str(e), status_code=422) from e
+
+    # Check namespace writable
+    if not namespace_service.check_writable(namespace_id):
+        raise MemoryOperationError("namespace_frozen", "Namespace is frozen for migration", status_code=503)
+
+    # Ensure namespace exists
+    namespace_service.ensure_namespace_exists(namespace_id)
+
+    # Serialize metadata
+    metadata_json = None
+    if metadata:
+        metadata_json = json.dumps(metadata, separators=(",", ":"), sort_keys=True)
+
+    conn = get_connection()
+    try:
+        # Check if key already exists
+        existing = conn.execute(
+            "SELECT id, revision, size_bytes FROM memory_entries WHERE namespace_id = ? AND key = ?",
+            (namespace_id, key),
+        ).fetchone()
+
+        if existing:
+            # Update path
+            current_revision = existing["revision"]
+            old_size = existing["size_bytes"]
+
+            # Optimistic concurrency check
+            if if_revision is not None and if_revision != current_revision:
+                raise MemoryOperationError(
+                    "revision_mismatch",
+                    f"Expected revision {if_revision}, actual {current_revision}",
+                    status_code=409,
+                    extra={"expected": if_revision, "actual": current_revision},
+                )
+
+            # Quota check (update: subtract old size, add new)
+            quota_error = namespace_service.check_quota_for_store(
+                namespace_id, size_bytes, is_update=True, old_doc_size=old_size
+            )
+            if quota_error == "document_too_large":
+                raise MemoryOperationError(
+                    "document_too_large",
+                    f"Document exceeds 256 KB limit ({size_bytes} bytes)",
+                    status_code=413,
+                    extra={"size_bytes": size_bytes, "limit_bytes": 256 * 1024},
+                )
+            elif quota_error == "quota_exceeded":
+                status = namespace_service.get_namespace_status(namespace_id)
+                raise MemoryOperationError(
+                    "quota_exceeded",
+                    "Namespace byte quota exceeded",
+                    status_code=413,
+                    extra={
+                        "used_bytes": status["total_bytes"] if status else 0,
+                        "limit_bytes": 100 * 1024 * 1024,
+                    },
+                )
+
+            new_revision = current_revision + 1
+            conn.execute(
+                """UPDATE memory_entries
+                   SET value_json = ?, metadata_json = ?, revision = ?,
+                       size_bytes = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                   WHERE namespace_id = ? AND key = ?""",
+                (canonical_json, metadata_json, new_revision, size_bytes, namespace_id, key),
+            )
+            conn.commit()
+
+            # Update namespace stats
+            namespace_service.update_namespace_stats(
+                namespace_id, bytes_delta=size_bytes - old_size, count_delta=0
+            )
+
+        else:
+            # Insert path
+            if if_revision is not None:
+                raise MemoryOperationError(
+                    "revision_mismatch",
+                    f"Expected revision {if_revision}, but document does not exist",
+                    status_code=409,
+                    extra={"expected": if_revision, "actual": 0},
+                )
+
+            # Quota check (new doc)
+            quota_error = namespace_service.check_quota_for_store(
+                namespace_id, size_bytes, is_update=False
+            )
+            if quota_error == "document_too_large":
+                raise MemoryOperationError(
+                    "document_too_large",
+                    f"Document exceeds 256 KB limit ({size_bytes} bytes)",
+                    status_code=413,
+                    extra={"size_bytes": size_bytes, "limit_bytes": 256 * 1024},
+                )
+            elif quota_error == "document_count_exceeded":
+                status = namespace_service.get_namespace_status(namespace_id)
+                raise MemoryOperationError(
+                    "document_count_exceeded",
+                    "Namespace document count exceeded",
+                    status_code=413,
+                    extra={
+                        "count": status["document_count"] if status else 0,
+                        "limit": 10_000,
+                    },
+                )
+            elif quota_error == "quota_exceeded":
+                status = namespace_service.get_namespace_status(namespace_id)
+                raise MemoryOperationError(
+                    "quota_exceeded",
+                    "Namespace byte quota exceeded",
+                    status_code=413,
+                    extra={
+                        "used_bytes": status["total_bytes"] if status else 0,
+                        "limit_bytes": 100 * 1024 * 1024,
+                    },
+                )
+
+            new_revision = 1
+            entry_id = f"mem_{uuid.uuid4().hex[:16]}"
+            conn.execute(
+                """INSERT INTO memory_entries
+                   (id, namespace_id, key, value_json, metadata_json, revision, size_bytes)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (entry_id, namespace_id, key, canonical_json, metadata_json, new_revision, size_bytes),
+            )
+            conn.commit()
+
+            # Update namespace stats
+            namespace_service.update_namespace_stats(
+                namespace_id, bytes_delta=size_bytes, count_delta=1
+            )
+
+    finally:
+        conn.close()
+
+    # Audit log (never the value)
+    audit_service.log_operation(
+        issuer_id=issuer_id,
+        operation="store",
+        namespace_id=namespace_id,
+        key=key,
+        size_bytes=size_bytes,
+        result="success",
+        token_jti=token_jti,
+    )
+
+    return {
+        "status": "stored",
+        "key": key,
+        "revision": new_revision,
+        "size_bytes": size_bytes,
+    }
+
+
+def retrieve(
+    namespace_id: str,
+    key: str,
+    issuer_id: str = "human-memory",
+    token_jti: str | None = None,
+) -> dict:
+    """Retrieve a document by exact key. Returns 200 with found: true/false, never 404."""
+    # Validate key
+    key_error = validate_key(key)
+    if key_error:
+        raise MemoryOperationError("invalid_key", key_error, status_code=422)
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            """SELECT key, value_json, metadata_json, revision, size_bytes, updated_at
+               FROM memory_entries WHERE namespace_id = ? AND key = ?""",
+            (namespace_id, key),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if row is None:
+        audit_service.log_operation(
+            issuer_id=issuer_id,
+            operation="retrieve",
+            namespace_id=namespace_id,
+            key=key,
+            result="not_found",
+            token_jti=token_jti,
+        )
+        return {"found": False, "key": key}
+
+    metadata = json.loads(row["metadata_json"]) if row["metadata_json"] else None
+
+    audit_service.log_operation(
+        issuer_id=issuer_id,
+        operation="retrieve",
+        namespace_id=namespace_id,
+        key=key,
+        size_bytes=row["size_bytes"],
+        result="success",
+        token_jti=token_jti,
+    )
+
+    return {
+        "found": True,
+        "key": row["key"],
+        "revision": row["revision"],
+        "value": json.loads(row["value_json"]),
+        "size_bytes": row["size_bytes"],
+        "updated_at": row["updated_at"],
+        "metadata": metadata,
+    }
+
+
+def list_keys(
+    namespace_id: str,
+    prefix: str | None = None,
+    limit: int = 50,
+    cursor: str | None = None,
+    issuer_id: str = "human-memory",
+    token_jti: str | None = None,
+) -> dict:
+    """List keys with optional prefix filter. Returns metadata only, never values."""
+    if limit < 1:
+        limit = 1
+    if limit > 200:
+        limit = 200
+
+    conn = get_connection()
+    try:
+        # Decode cursor (base64-encoded key for cursor-based pagination)
+        cursor_key = None
+        if cursor:
+            try:
+                cursor_key = base64.b64decode(cursor).decode("utf-8")
+            except Exception as exc:
+                raise MemoryOperationError("invalid_request", "Invalid cursor", status_code=422) from exc
+
+        # Build query
+        params: list = [namespace_id]
+        where_clauses = ["namespace_id = ?"]
+
+        if prefix:
+            where_clauses.append("key LIKE ?")
+            # Escape LIKE wildcards in prefix, then add trailing %
+            escaped = prefix.replace("%", "\\%").replace("_", "\\_")
+            params.append(f"{escaped}%")
+
+        if cursor_key:
+            where_clauses.append("key > ?")
+            params.append(cursor_key)
+
+        where_sql = " AND ".join(where_clauses)
+
+        # Get total count (for this prefix)
+        count_params: list = [namespace_id]
+        count_where = ["namespace_id = ?"]
+        if prefix:
+            count_where.append("key LIKE ?")
+            escaped = prefix.replace("%", "\\%").replace("_", "\\_")
+            count_params.append(f"{escaped}%")
+
+        total_count = conn.execute(
+            f"SELECT COUNT(*) FROM memory_entries WHERE {' AND '.join(count_where)}",
+            count_params,
+        ).fetchone()[0]
+
+        # Fetch page + 1 to detect next_cursor
+        rows = conn.execute(
+            f"""SELECT key, metadata_json, revision, size_bytes, updated_at
+                FROM memory_entries
+                WHERE {where_sql}
+                ORDER BY key ASC
+                LIMIT ?""",
+            params + [limit + 1],
+        ).fetchall()
+
+        keys = []
+        next_cursor = None
+
+        for i, row in enumerate(rows):
+            if i >= limit:
+                # Encode next cursor
+                next_cursor = base64.b64encode(row["key"].encode("utf-8")).decode("ascii")
+                break
+            metadata = json.loads(row["metadata_json"]) if row["metadata_json"] else None
+            keys.append({
+                "key": row["key"],
+                "revision": row["revision"],
+                "size_bytes": row["size_bytes"],
+                "updated_at": row["updated_at"],
+                "metadata": metadata,
+            })
+
+    finally:
+        conn.close()
+
+    audit_service.log_operation(
+        issuer_id=issuer_id,
+        operation="list",
+        namespace_id=namespace_id,
+        result="success",
+        token_jti=token_jti,
+    )
+
+    return {
+        "keys": keys,
+        "next_cursor": next_cursor,
+        "total_count": total_count,
+    }
+
+
+def delete_key(namespace_id: str, key: str) -> bool:
+    """Delete a key (human-only, via dashboard). Returns True if deleted, False if not found."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT size_bytes FROM memory_entries WHERE namespace_id = ? AND key = ?",
+            (namespace_id, key),
+        ).fetchone()
+        if row is None:
+            return False
+
+        size_bytes = row["size_bytes"]
+        conn.execute(
+            "DELETE FROM memory_entries WHERE namespace_id = ? AND key = ?",
+            (namespace_id, key),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Update namespace stats
+    namespace_service.update_namespace_stats(
+        namespace_id, bytes_delta=-size_bytes, count_delta=-1
+    )
+
+    # Audit the deletion
+    audit_service.log_operation(
+        issuer_id="human-memory",
+        operation="delete",
+        namespace_id=namespace_id,
+        key=key,
+        size_bytes=size_bytes,
+        result="success",
+    )
+
+    return True

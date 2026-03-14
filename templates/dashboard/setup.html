@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Setup Guide — Human Memory{% endblock %}
+{% block content %}
+<h1>Setup Guide</h1>
+
+<div class="section">
+    <div class="card">
+        <div class="card-title">Step 1: Create a Personal Access Token</div>
+        <p style="margin-bottom: 1rem;">Go to <a href="/dashboard/tokens/create">Tokens → Create New Token</a> and select the scopes your agent needs.</p>
+    </div>
+</div>
+
+<div class="section">
+    <div class="card">
+        <div class="card-title">Step 2: Add the Bootstrap Prompt to Your Agent</div>
+        <p style="margin-bottom: 0.75rem; color: var(--text-muted); font-size: 0.85rem;">
+            Copy this block into your agent's system prompt or configuration, along with the token from Step 1.
+        </p>
+        <div class="code-block" id="bootstrap-prompt">{{ bootstrap_prompt }}</div>
+        <button class="btn btn-primary btn-sm" style="margin-top: 0.75rem;" onclick="copyBootstrap()">Copy Prompt</button>
+    </div>
+</div>
+
+<div class="section">
+    <div class="card">
+        <div class="card-title">Step 3: Test It</div>
+        <p style="margin-bottom: 0.5rem;">Try a quick store and retrieve with curl:</p>
+        <div class="code-block">curl -X POST {{ base_url }}/memory/store \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "test/hello", "value": {"message": "It works!"}}'
+
+curl -X POST {{ base_url }}/memory/retrieve \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "test/hello"}'</div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="card">
+        <div class="card-title">API Reference</div>
+        <table>
+            <thead><tr><th>Endpoint</th><th>Scope</th><th>Description</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>POST /memory/store</code></td>
+                    <td><span class="badge badge-muted">memory:store</span></td>
+                    <td>Create or replace a JSON document at a key</td>
+                </tr>
+                <tr>
+                    <td><code>POST /memory/retrieve</code></td>
+                    <td><span class="badge badge-muted">memory:retrieve</span></td>
+                    <td>Retrieve a document by exact key</td>
+                </tr>
+                <tr>
+                    <td><code>POST /memory/list</code></td>
+                    <td><span class="badge badge-muted">memory:list</span></td>
+                    <td>List keys by prefix (metadata only)</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function copyBootstrap() {
+    const text = document.getElementById('bootstrap-prompt').textContent;
+    navigator.clipboard.writeText(text).then(() => {
+        const btn = event.target;
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy Prompt', 2000);
+    });
+}
+</script>
+{% endblock %}

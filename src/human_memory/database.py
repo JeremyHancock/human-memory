@@ -1,0 +1,113 @@
+"""SQLite database setup, connection management, and schema initialization."""
+
+import sqlite3
+from pathlib import Path
+
+from human_memory.config import settings
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS accounts (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    namespace_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_accounts_email ON accounts(email);
+
+CREATE TABLE IF NOT EXISTS memory_entries (
+    id TEXT PRIMARY KEY,
+    namespace_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    metadata_json TEXT DEFAULT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    size_bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    UNIQUE(namespace_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_namespace ON memory_entries(namespace_id);
+CREATE INDEX IF NOT EXISTS idx_memory_namespace_prefix ON memory_entries(namespace_id, key);
+CREATE INDEX IF NOT EXISTS idx_memory_namespace_updated ON memory_entries(namespace_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS namespace_status (
+    namespace_id TEXT PRIMARY KEY,
+    writable INTEGER NOT NULL DEFAULT 1,
+    migration_state TEXT NOT NULL DEFAULT 'normal',
+    total_bytes INTEGER NOT NULL DEFAULT 0,
+    document_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id TEXT PRIMARY KEY,
+    timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    issuer_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    namespace_id TEXT NOT NULL,
+    key TEXT,
+    size_bytes INTEGER,
+    result TEXT NOT NULL,
+    token_jti TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_namespace ON audit_log(namespace_id, timestamp);
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    jti TEXT PRIMARY KEY,
+    revoked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS personal_access_tokens (
+    jti TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id),
+    name TEXT NOT NULL,
+    scopes_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    expires_at TEXT NOT NULL,
+    last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pat_account ON personal_access_tokens(account_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
+"""
+
+
+def get_database_path() -> Path:
+    return Path(settings.DATABASE_PATH)
+
+
+def init_database() -> None:
+    """Initialize the database: create directory, file, WAL mode, and schema."""
+    db_path = get_database_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        integrity = conn.execute("PRAGMA integrity_check").fetchone()
+        if integrity and integrity[0] != "ok":
+            raise RuntimeError(f"Database integrity check failed: {integrity[0]}")
+        conn.executescript(SCHEMA_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_connection() -> sqlite3.Connection:
+    """Get a new synchronous SQLite connection with standard pragmas."""
+    db_path = get_database_path()
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn

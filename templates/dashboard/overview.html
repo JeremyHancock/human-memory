@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Human Memory{% endblock %}
+{% block content %}
+<h1>Your Human Memory</h1>
+
+<div class="stats-grid">
+    <div class="card">
+        <div class="card-title">Storage</div>
+        <div class="stat-value">{{ "%.1f"|format(usage.total_bytes / 1024 / 1024) }} MB</div>
+        <div class="stat-label">of {{ "%.0f"|format(usage.max_bytes / 1024 / 1024) }} MB</div>
+        <div class="progress-bar">
+            <div class="progress-fill" style="width: {{ (usage.total_bytes / usage.max_bytes * 100) if usage.max_bytes else 0 }}%"></div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-title">Documents</div>
+        <div class="stat-value">{{ usage.document_count }}</div>
+        <div class="stat-label">of {{ "{:,}".format(usage.max_documents) }} max</div>
+        <div class="progress-bar">
+            <div class="progress-fill" style="width: {{ (usage.document_count / usage.max_documents * 100) if usage.max_documents else 0 }}%"></div>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-title">Active Tokens</div>
+        <div class="stat-value">{{ pats_count }}</div>
+        <div class="stat-label">personal access tokens</div>
+    </div>
+    <div class="card">
+        <div class="card-title">Total Keys</div>
+        <div class="stat-value">{{ total_keys }}</div>
+        <div class="stat-label">stored documents</div>
+    </div>
+</div>
+
+{% if top_prefixes %}
+<div class="section">
+    <div class="card">
+        <div class="card-title">Top Prefixes</div>
+        <table>
+            <thead><tr><th>Prefix</th><th>Keys</th></tr></thead>
+            <tbody>
+            {% for prefix, count in top_prefixes %}
+                <tr>
+                    <td><a href="/dashboard/browse?prefix={{ prefix }}" class="key-path">{{ prefix }}</a></td>
+                    <td>{{ count }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{% if recent_activity %}
+<div class="section">
+    <div class="card">
+        <div class="card-title">Recent Activity</div>
+        <table>
+            <thead><tr><th>Time</th><th>Operation</th><th>Key</th><th>Result</th></tr></thead>
+            <tbody>
+            {% for entry in recent_activity %}
+                <tr>
+                    <td>{{ entry.timestamp }}</td>
+                    <td><span class="badge badge-muted">{{ entry.operation }}</span></td>
+                    <td class="key-path">{{ entry.key or '—' }}</td>
+                    <td><span class="badge {% if entry.result == 'success' %}badge-success{% else %}badge-warning{% endif %}">{{ entry.result }}</span></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card empty-state">
+    <p>No activity yet. Create a Personal Access Token to get started.</p>
+    <a href="/dashboard/tokens/create" class="btn btn-primary">Create Token</a>
+</div>
+{% endif %}
+
+<div class="section">
+    <p style="color: var(--text-muted); font-size: 0.8rem;">
+        Account: <code>{{ account.id }}</code> · Namespace: <code>{{ account.namespace_id }}</code>
+    </p>
+</div>
+{% endblock %}

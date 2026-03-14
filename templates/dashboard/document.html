@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ key }} — Human Memory{% endblock %}
+{% block content %}
+<h1><span class="key-path">{{ key }}</span></h1>
+
+<div class="stats-grid" style="margin-bottom: 1.5rem;">
+    <div class="card">
+        <div class="card-title">Revision</div>
+        <div class="stat-value">{{ revision }}</div>
+    </div>
+    <div class="card">
+        <div class="card-title">Size</div>
+        <div class="stat-value">{{ "%.1f"|format(size_bytes / 1024) }} KB</div>
+    </div>
+    <div class="card">
+        <div class="card-title">Updated</div>
+        <div style="font-size: 0.9rem;">{{ updated_at }}</div>
+    </div>
+</div>
+
+{% if metadata %}
+<div class="section">
+    <div class="card">
+        <div class="card-title">Metadata <span class="meta-label">(reported by caller)</span></div>
+        <div class="code-block">{{ metadata | tojson(indent=2) }}</div>
+    </div>
+</div>
+{% endif %}
+
+<div class="section">
+    <div class="card">
+        <div class="card-title">Value</div>
+        <div class="code-block">{{ value_formatted }}</div>
+    </div>
+</div>
+
+<div class="section" style="display: flex; gap: 1rem;">
+    <a href="/dashboard/browse" class="btn btn-sm" style="color: var(--text-muted);">← Back to browse</a>
+    <form method="post" action="/dashboard/document/{{ key }}/delete"
+          onsubmit="return confirm('Permanently delete {{ key }}? This cannot be undone.')">
+        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+    </form>
+</div>
+{% endblock %}
