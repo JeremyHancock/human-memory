@@ -89,8 +89,12 @@ class TestValidateToken:
 
     def test_tampered_token_rejected(self, test_pat):
         token_str, _, _ = test_pat
-        # Flip a character in the signature
-        tampered = token_str[:-1] + ("A" if token_str[-1] != "A" else "B")
+        # Corrupt the middle of the signature to reliably invalidate it
+        parts = token_str.rsplit(".", 1)
+        sig = parts[1]
+        mid = len(sig) // 2
+        flipped = sig[mid].swapcase() if sig[mid].isalpha() else ("A" if sig[mid] != "A" else "B")
+        tampered = parts[0] + "." + sig[:mid] + flipped + sig[mid + 1:]
         with pytest.raises(pyjwt.InvalidTokenError):
             validate_token(tampered)
 

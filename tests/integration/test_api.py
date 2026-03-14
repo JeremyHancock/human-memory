@@ -205,3 +205,164 @@ class TestAuthFlow:
             "name": "test", "scopes": ["memory:store"], "expires_in_days": 30,
         })
         assert r.status_code == 401
+
+
+class TestNamespaceIsolationHTTP:
+    """Critical invariant: two tokens from different accounts cannot see each other's data."""
+
+    def _make_authed_client(self, client, email):
+        """Create an account + full-scope PAT and return (client_with_auth, account)."""
+        from human_memory.services.account_service import create_account
+        from human_memory.services.token_service import create_pat
+
+        acct = create_account(email)
+        token_str, _, _ = create_pat(
+            account_id=acct["id"],
+            namespace_id=acct["namespace_id"],
+            scopes=["memory:store", "memory:retrieve", "memory:list"],
+            name=f"pat-{email}",
+        )
+        return token_str, acct
+
+    def test_store_retrieve_isolated(self, client):
+        """User A's documents are invisible to User B via the HTTP API."""
+        token_a, _ = self._make_authed_client(client, "alice@example.com")
+        token_b, _ = self._make_authed_client(client, "bob@example.com")
+
+        # Alice stores a document
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        r = client.post("/memory/store", json={"key": "shared/key", "value": {"owner": "alice"}})
+        assert r.status_code == 200
+
+        # Bob stores a document at the same key
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        r = client.post("/memory/store", json={"key": "shared/key", "value": {"owner": "bob"}})
+        assert r.status_code == 200
+
+        # Bob retrieves — should see his own data, not Alice's
+        r = client.post("/memory/retrieve", json={"key": "shared/key"})
+        assert r.status_code == 200
+        assert r.json()["value"]["owner"] == "bob"
+
+        # Alice retrieves — should see her own data
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        r = client.post("/memory/retrieve", json={"key": "shared/key"})
+        assert r.status_code == 200
+        assert r.json()["value"]["owner"] == "alice"
+
+    def test_list_isolated(self, client):
+        """User A's keys do not appear in User B's list."""
+        token_a, _ = self._make_authed_client(client, "carol@example.com")
+        token_b, _ = self._make_authed_client(client, "dave@example.com")
+
+        # Carol stores
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        client.post("/memory/store", json={"key": "test/carol-only", "value": 1})
+
+        # Dave lists — should be empty
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        r = client.post("/memory/list", json={})
+        assert r.status_code == 200
+        assert r.json()["total_count"] == 0
+        assert r.json()["keys"] == []
+
+
+class TestRevokedTokenHTTP:
+    """Validates the full auth chain rejects revoked tokens at the HTTP layer."""
+
+    def test_revoked_pat_rejected(self, client, test_account):
+        """Create a PAT, use it successfully, revoke it, verify rejection."""
+        from human_memory.services.token_service import create_pat, list_pats_for_account, revoke_token
+
+        token_str, jti, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store", "memory:retrieve"],
+            name="soon-revoked",
+        )
+
+        # Use the token — should work
+        client.headers["Authorization"] = f"Bearer {token_str}"
+        r = client.post("/memory/store", json={"key": "test/before-revoke", "value": {"v": 1}})
+        assert r.status_code == 200
+
+        # Revoke it
+        pats = list_pats_for_account(test_account["id"])
+        pat = next(p for p in pats if p["jti"] == jti)
+        revoke_token(jti, pat["expires_at"])
+
+        # Try to use it again — should be 401
+        r = client.post("/memory/store", json={"key": "test/after-revoke", "value": {"v": 2}})
+        assert r.status_code == 401
+
+    def test_revoked_pat_cannot_retrieve(self, client, test_account):
+        """Revoked token also rejected for retrieve, not just store."""
+        from human_memory.services.token_service import create_pat, list_pats_for_account, revoke_token
+
+        token_str, jti, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store", "memory:retrieve"],
+            name="revoke-read-test",
+        )
+
+        # Store something with a valid token first
+        client.headers["Authorization"] = f"Bearer {token_str}"
+        client.post("/memory/store", json={"key": "test/read-target", "value": {"v": 1}})
+
+        # Revoke
+        pats = list_pats_for_account(test_account["id"])
+        pat = next(p for p in pats if p["jti"] == jti)
+        revoke_token(jti, pat["expires_at"])
+
+        # Retrieve should fail
+        r = client.post("/memory/retrieve", json={"key": "test/read-target"})
+        assert r.status_code == 401
+
+
+class TestQuotaEnforcementHTTP:
+    """Validates quota errors propagate correctly through the full HTTP stack."""
+
+    def test_document_too_large(self, authed_client, monkeypatch):
+        """Document exceeding size limit returns 413 with correct error code."""
+        # Lower the limit to make testing feasible
+        monkeypatch.setattr("human_memory.services.namespace_service.settings.DOCUMENT_MAX_BYTES", 100)
+
+        client, _ = authed_client
+        r = client.post("/memory/store", json={
+            "key": "test/huge",
+            "value": {"data": "x" * 200},
+        })
+        assert r.status_code == 413
+        assert r.json()["error"] == "document_too_large"
+
+    def test_document_count_exceeded(self, authed_client, monkeypatch):
+        """Exceeding document count limit returns 413 with correct error code."""
+        # Lower the limit to make testing feasible
+        monkeypatch.setattr("human_memory.services.namespace_service.settings.NAMESPACE_MAX_DOCUMENTS", 3)
+
+        client, _ = authed_client
+        for i in range(3):
+            r = client.post("/memory/store", json={"key": f"test/doc-{i:03d}", "value": i})
+            assert r.status_code == 200
+
+        # Fourth document should be rejected
+        r = client.post("/memory/store", json={"key": "test/doc-003", "value": 3})
+        assert r.status_code == 413
+        assert r.json()["error"] == "document_count_exceeded"
+
+    def test_namespace_byte_quota_exceeded(self, authed_client, monkeypatch):
+        """Exceeding namespace byte quota returns 413 with correct error code."""
+        # Set a tiny byte quota
+        monkeypatch.setattr("human_memory.services.namespace_service.settings.NAMESPACE_MAX_BYTES", 50)
+        monkeypatch.setattr("human_memory.services.namespace_service.settings.DOCUMENT_MAX_BYTES", 256 * 1024)
+
+        client, _ = authed_client
+        # First store should work (small doc)
+        r = client.post("/memory/store", json={"key": "test/fill", "value": "a" * 20})
+        assert r.status_code == 200
+
+        # Second store should exceed byte quota
+        r = client.post("/memory/store", json={"key": "test/overflow", "value": "b" * 40})
+        assert r.status_code == 413
+        assert r.json()["error"] == "quota_exceeded"
