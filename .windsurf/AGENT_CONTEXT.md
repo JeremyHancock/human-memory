@@ -10,7 +10,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`. 229 tests passing.
+**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`. 233 tests passing.
+
+**Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS, CI green. SMTP not yet configured (dev mode: magic links returned in API response).
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
 - **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
 - **Step 3 (MCP): Complete.** `POST /mcp` JSON-RPC 2.0 endpoint, `GET /.well-known/mcp.json` discovery. Manual dispatch (SDK transport has mounting bug). 5 tools: store, retrieve, list, search, briefing. Scope enforcement per tool.
@@ -26,7 +28,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 201 tests
+pytest                                     # all 233 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -184,12 +186,15 @@ tests/
 │   ├── test_briefing.py                     # Briefing: prefixes, recency, empty namespace, audit
 │   ├── test_account_service.py          # Accounts, magic links, sessions
 │   ├── test_rate_limiter.py             # Sliding window rate limiter
-│   └── test_email_service.py            # SMTP email service
+│   ├── test_email_service.py            # SMTP email service, retry logic
+│   ├── test_startup_validation.py       # Startup checks (SECRET_KEY, ADMIN_API_KEY)
+│   └── test_admin.py                    # Admin auth, backup, freeze/thaw
 └── integration/
     ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes,
     │                                        #   namespace isolation, revoked tokens, quotas, search, briefing
-    └── test_mcp.py                      # MCP: JSON-RPC protocol, tools/list, tools/call,
-                                         #   auth enforcement, scope checking, discovery
+    ├── test_mcp.py                      # MCP: JSON-RPC protocol, tools/list, tools/call,
+    │                                    #   auth enforcement, scope checking, discovery
+    └── test_admin_api.py                # Admin endpoints, health counters, version
 ```
 
 Every test gets an isolated SQLite database and fresh RS256 keys via the `isolated_env` autouse fixture.
