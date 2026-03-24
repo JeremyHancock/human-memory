@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from human_memory.config import settings
 from human_memory.database import init_database
+from human_memory.mcp_server import router as mcp_router
 from human_memory.routers import auth, dashboard, memory
 from human_memory.utils.crypto import generate_rsa_keypair
 
@@ -62,6 +63,9 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(memory.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
+
+# MCP tool server (JSON-RPC 2.0 at /mcp)
+app.include_router(mcp_router)
 
 
 @app.middleware("http")
