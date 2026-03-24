@@ -64,13 +64,34 @@ class TestSendMagicLinkEmail:
         mock_send.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_returns_false_on_smtp_error(self, monkeypatch):
+    async def test_returns_false_on_smtp_error_after_retries(self, monkeypatch):
         monkeypatch.setattr("human_memory.services.email_service.settings.SMTP_HOST", "smtp.example.com")
         monkeypatch.setattr("human_memory.services.email_service.settings.SMTP_USERNAME", "user")
         monkeypatch.setattr("human_memory.services.email_service.settings.SMTP_PASSWORD", "pass")
+        monkeypatch.setattr("human_memory.services.email_service.SMTP_RETRY_DELAY", 0)
 
         mock_send = AsyncMock(side_effect=ConnectionRefusedError("SMTP unavailable"))
         with patch("human_memory.services.email_service.aiosmtplib.send", mock_send):
             result = await send_magic_link_email("test@example.com", "http://localhost/verify?token=abc")
 
         assert result is False
+        assert mock_send.call_count == 3  # All 3 attempts failed
+
+    @pytest.mark.asyncio
+    async def test_succeeds_after_retry(self, monkeypatch):
+        """SMTP fails twice then succeeds on third attempt."""
+        monkeypatch.setattr("human_memory.services.email_service.settings.SMTP_HOST", "smtp.example.com")
+        monkeypatch.setattr("human_memory.services.email_service.settings.SMTP_USERNAME", "user")
+        monkeypatch.setattr("human_memory.services.email_service.settings.SMTP_PASSWORD", "pass")
+        monkeypatch.setattr("human_memory.services.email_service.SMTP_RETRY_DELAY", 0)
+
+        mock_send = AsyncMock(side_effect=[
+            ConnectionRefusedError("SMTP unavailable"),
+            ConnectionRefusedError("SMTP unavailable"),
+            None,  # Success on third attempt
+        ])
+        with patch("human_memory.services.email_service.aiosmtplib.send", mock_send):
+            result = await send_magic_link_email("test@example.com", "http://localhost/verify?token=abc")
+
+        assert result is True
+        assert mock_send.call_count == 3

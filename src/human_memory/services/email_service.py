@@ -1,11 +1,15 @@
 """Email service: send magic link emails via SMTP."""
 
+import asyncio
 from email.message import EmailMessage
 
 import aiosmtplib
 import structlog
 
 from human_memory.config import settings
+
+SMTP_MAX_ATTEMPTS = 3
+SMTP_RETRY_DELAY = 1.0  # seconds
 
 log = structlog.get_logger()
 
@@ -58,24 +62,31 @@ If you didn't request this, you can safely ignore this email.
 
 
 async def send_magic_link_email(to_email: str, magic_link: str) -> bool:
-    """Send a magic link email. Returns True on success, False on failure."""
+    """Send a magic link email with retry. Returns True on success, False on failure."""
     if not is_smtp_configured():
         log.warning("smtp_not_configured", to=to_email)
         return False
 
     msg = _build_magic_link_email(to_email, magic_link)
+    last_error = None
 
-    try:
-        await aiosmtplib.send(
-            msg,
-            hostname=settings.SMTP_HOST,
-            port=settings.SMTP_PORT,
-            username=settings.SMTP_USERNAME,
-            password=settings.SMTP_PASSWORD,
-            use_tls=settings.SMTP_USE_TLS,
-        )
-        log.info("magic_link_email_sent", to=to_email)
-        return True
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        log.error("magic_link_email_failed", to=to_email, error=str(exc))
-        return False
+    for attempt in range(1, SMTP_MAX_ATTEMPTS + 1):
+        try:
+            await aiosmtplib.send(
+                msg,
+                hostname=settings.SMTP_HOST,
+                port=settings.SMTP_PORT,
+                username=settings.SMTP_USERNAME,
+                password=settings.SMTP_PASSWORD,
+                use_tls=settings.SMTP_USE_TLS,
+            )
+            log.info("magic_link_email_sent", to=to_email, attempt=attempt)
+            return True
+        except Exception as exc:
+            last_error = exc
+            log.warning("magic_link_email_attempt_failed", to=to_email, attempt=attempt, error=str(exc))
+            if attempt < SMTP_MAX_ATTEMPTS:
+                await asyncio.sleep(SMTP_RETRY_DELAY)
+
+    log.error("magic_link_email_failed", to=to_email, attempts=SMTP_MAX_ATTEMPTS, error=str(last_error))
+    return False

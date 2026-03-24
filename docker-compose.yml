@@ -1,0 +1,28 @@
+services:
+  human-memory:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - hm-data:/app/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - ./Caddyfile:/etc/caddy/Caddyfile
+
+volumes:
+  hm-data:
+  caddy-data:

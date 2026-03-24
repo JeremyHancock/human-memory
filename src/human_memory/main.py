@@ -87,6 +87,23 @@ async def lifespan(_app: FastAPI):
 
     log.info("starting_human_memory", version=VERSION)
 
+    # Startup validation — prevent insecure production deployments
+    _is_production = "localhost" not in settings.BASE_URL and "127.0.0.1" not in settings.BASE_URL
+    if _is_production:
+        if settings.SECRET_KEY == "change-me-in-production":
+            log.critical(
+                "insecure_secret_key",
+                detail="SECRET_KEY is set to the default value. Refusing to start.",
+                fix='Generate one with: python3 -c "import secrets; print(secrets.token_hex(32))"',
+            )
+            raise SystemExit(1)
+        if not settings.ADMIN_API_KEY:
+            log.warning(
+                "admin_key_not_set",
+                detail="ADMIN_API_KEY is not set. Admin endpoints (backup, freeze) will return 401.",
+                fix='Generate one with: python3 -c "import secrets; print(secrets.token_hex(32))"',
+            )
+
     # Generate RS256 keys if not present
     generate_rsa_keypair(settings.JWT_PRIVATE_KEY_PATH, settings.JWT_PUBLIC_KEY_PATH)
     log.info("keys_ready", path=settings.JWT_PRIVATE_KEY_PATH)

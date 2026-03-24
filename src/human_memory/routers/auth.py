@@ -53,8 +53,8 @@ async def login(request: LoginRequest):
         sent = await send_magic_link_email(email, magic_link)
         if not sent:
             raise HTTPException(
-                status_code=500,
-                detail="Failed to send login email. Please try again.",
+                status_code=502,
+                detail="Email delivery failed. Please try again in a moment.",
             )
     else:
         # Dev mode: return the link directly when SMTP is not configured
