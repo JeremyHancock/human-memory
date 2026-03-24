@@ -10,14 +10,14 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: In progress.** See `docs/phase-1.5-plan.md`. 225 tests passing.
+**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`. 229 tests passing.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
 - **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
 - **Step 3 (MCP): Complete.** `POST /mcp` JSON-RPC 2.0 endpoint, `GET /.well-known/mcp.json` discovery. Manual dispatch (SDK transport has mounting bug). 5 tools: store, retrieve, list, search, briefing. Scope enforcement per tool.
 - **Step 4 (Data Safety & Admin): Complete.** WAL checkpoint on shutdown + background 5-min PASSIVE checkpoint, `POST /admin/backup`, `GET /admin/namespace/{id}/status`, `POST /admin/namespace/{id}/set-writable` (freeze/thaw), enhanced `/health` with uptime/db_size/wal_size/last_checkpoint. Admin auth via `X-Admin-Key` header with timing-safe comparison.
 - **Step 5 (Schema Versioning): Complete.** `schema_version` table, `_run_migrations()` with explicit transaction control (DDL rollback on failure), baseline version 1 seeded on fresh/pre-versioning DBs. Migration registry ready for Phase 2 schema changes.
 - **Step 6 (Deployment Guide): Complete.** `docs/deployment.md` — Docker Compose + Caddy TLS, required env vars, backup (manual + cron), RS256 key management, upgrade procedure with auto-migration, health checks, monitoring, security checklist.
-- Step 7 (Observability): Not started — optional. Counters, enhanced health, startup banner.
+- **Step 7 (Observability): Complete.** Thread-safe per-operation counters (store, retrieve, list, search, briefing) and per-status counters (2xx, 4xx, 5xx) in request middleware. Exposed in `/health` as `operations` and `status_codes`. Startup banner logs version, DB path, key path, SMTP configured, admin key set, base URL.
 
 **Phase 1.5 completion = Steps 4–6.** Step 7 is nice-to-have. The "standalone service" label requires operational trust (backup, safe upgrades, deployment docs), not just functional completeness.
 

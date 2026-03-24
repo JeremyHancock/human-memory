@@ -111,9 +111,45 @@ class TestHealthEndpoint:
         assert "db_size_bytes" in data
         assert "wal_size_bytes" in data
         assert "last_checkpoint" in data
+        assert "operations" in data
+        assert "status_codes" in data
 
     def test_health_db_size_is_positive(self, client):
         """DB size should be positive after init."""
         resp = client.get("/health")
         data = resp.json()
         assert data["db_size_bytes"] > 0
+
+
+class TestObservabilityCounters:
+    """Test request counters exposed via /health."""
+
+    def test_store_increments_counter(self, authed_client):
+        """A store request increments the store operation counter."""
+        client, account = authed_client
+        client.post("/memory/store", json={"key": "test/obs/doc", "value": {"a": 1}})
+        resp = client.get("/health")
+        data = resp.json()
+        assert data["operations"].get("store", 0) >= 1
+
+    def test_retrieve_increments_counter(self, authed_client):
+        """A retrieve request increments the retrieve operation counter."""
+        client, account = authed_client
+        client.post("/memory/retrieve", json={"key": "test/obs/doc"})
+        resp = client.get("/health")
+        data = resp.json()
+        assert data["operations"].get("retrieve", 0) >= 1
+
+    def test_status_2xx_increments(self, client):
+        """Successful requests increment the 2xx counter."""
+        client.get("/health")
+        resp = client.get("/health")
+        data = resp.json()
+        assert data["status_codes"].get("2xx", 0) >= 2
+
+    def test_status_4xx_increments(self, client):
+        """Unauthorized requests increment the 4xx counter."""
+        client.post("/memory/store", json={"key": "test/obs/doc", "value": {"a": 1}})
+        resp = client.get("/health")
+        data = resp.json()
+        assert data["status_codes"].get("4xx", 0) >= 1

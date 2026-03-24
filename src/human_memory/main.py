@@ -3,7 +3,9 @@
 import asyncio
 import logging
 import os
+import threading
 import time as _time
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -35,6 +37,20 @@ log = structlog.get_logger()
 
 _app_start_time: float = 0.0
 _last_checkpoint_time: str | None = None
+
+# Thread-safe request counters
+_counter_lock = threading.Lock()
+_op_counts: Counter = Counter()
+_status_counts: Counter = Counter()
+
+# Path prefix → operation name mapping
+_PATH_TO_OP = {
+    "/memory/store": "store",
+    "/memory/retrieve": "retrieve",
+    "/memory/list": "list",
+    "/memory/search": "search",
+    "/memory/briefing": "briefing",
+}
 
 
 async def _wal_checkpoint_loop():
@@ -71,6 +87,16 @@ async def lifespan(_app: FastAPI):
 
     _app_start_time = _time.monotonic()
     checkpoint_task = asyncio.create_task(_wal_checkpoint_loop())
+
+    log.info(
+        "startup_complete",
+        version="0.1.0",
+        database=settings.DATABASE_PATH,
+        keys=settings.JWT_PRIVATE_KEY_PATH,
+        smtp_configured=bool(settings.SMTP_USERNAME),
+        admin_key_set=bool(settings.ADMIN_API_KEY),
+        base_url=settings.BASE_URL,
+    )
 
     yield
 
@@ -117,18 +143,34 @@ app.include_router(mcp_router)
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    """Log every request with method, path, status, and latency."""
+    """Log every request with method, path, status, and latency. Update counters."""
     start = _time.monotonic()
     response = await call_next(request)
     elapsed_ms = (_time.monotonic() - start) * 1000
 
+    path = request.url.path
+    status = response.status_code
+
     log.info(
         "request",
         method=request.method,
-        path=request.url.path,
-        status=response.status_code,
+        path=path,
+        status=status,
         latency_ms=round(elapsed_ms, 1),
     )
+
+    # Update counters
+    with _counter_lock:
+        op = _PATH_TO_OP.get(path)
+        if op:
+            _op_counts[op] += 1
+        if 200 <= status < 300:
+            _status_counts["2xx"] += 1
+        elif 400 <= status < 500:
+            _status_counts["4xx"] += 1
+        elif 500 <= status < 600:
+            _status_counts["5xx"] += 1
+
     return response
 
 
@@ -150,6 +192,10 @@ async def health():
 
     uptime = round(_time.monotonic() - _app_start_time, 1) if _app_start_time > 0 else 0
 
+    with _counter_lock:
+        ops = dict(_op_counts)
+        statuses = dict(_status_counts)
+
     return {
         "status": "ok",
         "version": "0.1.0",
@@ -157,6 +203,8 @@ async def health():
         "db_size_bytes": db_size,
         "wal_size_bytes": wal_size,
         "last_checkpoint": _last_checkpoint_time,
+        "operations": ops,
+        "status_codes": statuses,
     }
 
 
