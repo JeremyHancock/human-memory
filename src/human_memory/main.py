@@ -228,7 +228,7 @@ async def health():
 
     return {
         "status": "ok",
-        "version": "0.1.0",
+        "version": VERSION,
         "uptime_seconds": uptime,
         "db_size_bytes": db_size,
         "wal_size_bytes": wal_size,
