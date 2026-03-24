@@ -76,6 +76,6 @@ async def send_magic_link_email(to_email: str, magic_link: str) -> bool:
         )
         log.info("magic_link_email_sent", to=to_email)
         return True
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         log.error("magic_link_email_failed", to=to_email, error=str(exc))
         return False

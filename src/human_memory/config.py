@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_STORE: int = 60
     RATE_LIMIT_RETRIEVE: int = 120
     RATE_LIMIT_LIST: int = 120
+    RATE_LIMIT_SEARCH: int = 120
 
     # Logging
     LOG_LEVEL: str = "info"

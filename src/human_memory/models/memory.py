@@ -65,3 +65,23 @@ class ListResponse(BaseModel):
     keys: list[ListKeyEntry]
     next_cursor: str | None = None
     total_count: int
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="Full-text search query")
+    limit: int = Field(20, ge=1, le=200, description="Max results to return")
+
+
+class SearchResultEntry(BaseModel):
+    key: str
+    snippet: str
+    score: float
+    revision: int
+    size_bytes: int
+    updated_at: str
+
+
+class SearchResponse(BaseModel):
+    results: list[SearchResultEntry]
+    query: str
+    total_results: int

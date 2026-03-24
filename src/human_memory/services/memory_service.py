@@ -5,7 +5,7 @@ import json
 import uuid
 from typing import Any
 
-from human_memory.database import get_connection
+from human_memory.database import extract_text_from_json, get_connection
 from human_memory.services import audit_service, namespace_service
 from human_memory.utils.json_canon import (
     CanonicalizationError,
@@ -120,6 +120,19 @@ def store(
                    WHERE namespace_id = ? AND key = ?""",
                 (canonical_json, metadata_json, new_revision, size_bytes, namespace_id, key),
             )
+
+            # Sync FTS index (delete old, insert new)
+            rowid = conn.execute(
+                "SELECT rowid FROM memory_entries WHERE namespace_id = ? AND key = ?",
+                (namespace_id, key),
+            ).fetchone()[0]
+            value_text = extract_text_from_json(value)
+            meta_text = extract_text_from_json(metadata) if metadata else ""
+            conn.execute("DELETE FROM memory_fts WHERE rowid = ?", (rowid,))
+            conn.execute(
+                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
+                (rowid, key, value_text, meta_text),
+            )
             conn.commit()
 
             # Update namespace stats
@@ -178,6 +191,18 @@ def store(
                    (id, namespace_id, key, value_json, metadata_json, revision, size_bytes)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (entry_id, namespace_id, key, canonical_json, metadata_json, new_revision, size_bytes),
+            )
+
+            # Sync FTS index
+            rowid = conn.execute(
+                "SELECT rowid FROM memory_entries WHERE namespace_id = ? AND key = ?",
+                (namespace_id, key),
+            ).fetchone()[0]
+            value_text = extract_text_from_json(value)
+            meta_text = extract_text_from_json(metadata) if metadata else ""
+            conn.execute(
+                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
+                (rowid, key, value_text, meta_text),
             )
             conn.commit()
 
@@ -374,6 +399,15 @@ def delete_key(namespace_id: str, key: str) -> bool:
             return False
 
         size_bytes = row["size_bytes"]
+
+        # Remove from FTS index before deleting
+        entry_rowid = conn.execute(
+            "SELECT rowid FROM memory_entries WHERE namespace_id = ? AND key = ?",
+            (namespace_id, key),
+        ).fetchone()
+        if entry_rowid:
+            conn.execute("DELETE FROM memory_fts WHERE rowid = ?", (entry_rowid[0],))
+
         conn.execute(
             "DELETE FROM memory_entries WHERE namespace_id = ? AND key = ?",
             (namespace_id, key),
@@ -398,3 +432,72 @@ def delete_key(namespace_id: str, key: str) -> bool:
     )
 
     return True
+
+
+def search(
+    namespace_id: str,
+    query: str,
+    limit: int = 20,
+    issuer_id: str = "human-memory",
+    token_jti: str | None = None,
+) -> dict:
+    """Full-text search across a namespace. Returns snippets, never full values.
+
+    Uses FTS5 with namespace isolation via JOIN with memory_entries.
+    """
+    if not query or not query.strip():
+        raise MemoryOperationError("invalid_request", "Search query cannot be empty", status_code=422)
+
+    if limit < 1:
+        limit = 1
+    if limit > 200:
+        limit = 200
+
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """SELECT
+                   me.key,
+                   snippet(memory_fts, 1, '<mark>', '</mark>', '...', 32) AS snippet,
+                   rank,
+                   me.revision,
+                   me.size_bytes,
+                   me.updated_at
+               FROM memory_fts
+               JOIN memory_entries me ON memory_fts.rowid = me.rowid
+               WHERE memory_fts MATCH ?
+                 AND me.namespace_id = ?
+               ORDER BY rank
+               LIMIT ?""",
+            (query, namespace_id, limit),
+        ).fetchall()
+
+        results = [
+            {
+                "key": row["key"],
+                "snippet": row["snippet"],
+                "score": round(-row["rank"], 4),
+                "revision": row["revision"],
+                "size_bytes": row["size_bytes"],
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+    audit_service.log_operation(
+        issuer_id=issuer_id,
+        operation="search",
+        namespace_id=namespace_id,
+        key=query,
+        size_bytes=len(results),
+        result="success",
+        token_jti=token_jti,
+    )
+
+    return {
+        "results": results,
+        "query": query,
+        "total_results": len(results),
+    }

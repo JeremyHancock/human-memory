@@ -31,7 +31,7 @@ log = structlog.get_logger()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     """Application startup and shutdown."""
     log.info("starting_human_memory", version="0.1.0")
 
@@ -94,9 +94,10 @@ async def bootstrap_prompt():
 
 Use the token provided in your configuration to call the Human Memory API:
 
-- POST {settings.BASE_URL}/memory/store   — store a JSON document at a key
+- POST {settings.BASE_URL}/memory/store    — store a JSON document at a key
 - POST {settings.BASE_URL}/memory/retrieve — retrieve a document by exact key
 - POST {settings.BASE_URL}/memory/list     — list keys by prefix (metadata only, not values)
+- POST {settings.BASE_URL}/memory/search   — full-text search across your memories (requires memory:search scope)
 
 All requests require Authorization: Bearer <your-token>.
 

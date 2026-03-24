@@ -11,24 +11,21 @@ from human_memory.database import get_connection
 from human_memory.models.auth import TokenClaims
 from human_memory.utils.crypto import load_private_key, load_public_key
 
-VALID_SCOPES = {"memory:store", "memory:retrieve", "memory:list"}
+VALID_SCOPES = {"memory:store", "memory:retrieve", "memory:list", "memory:search"}
 
-_private_key = None
-_public_key = None
+_key_cache: dict[str, object] = {"private": None, "public": None}
 
 
 def _get_private_key():
-    global _private_key
-    if _private_key is None:
-        _private_key = load_private_key(settings.JWT_PRIVATE_KEY_PATH)
-    return _private_key
+    if _key_cache["private"] is None:
+        _key_cache["private"] = load_private_key(settings.JWT_PRIVATE_KEY_PATH)
+    return _key_cache["private"]
 
 
 def _get_public_key():
-    global _public_key
-    if _public_key is None:
-        _public_key = load_public_key(settings.JWT_PUBLIC_KEY_PATH)
-    return _public_key
+    if _key_cache["public"] is None:
+        _key_cache["public"] = load_public_key(settings.JWT_PUBLIC_KEY_PATH)
+    return _key_cache["public"]
 
 
 def create_pat(
@@ -95,18 +92,13 @@ def validate_token(token_str: str) -> TokenClaims:
     Returns TokenClaims on success.
     Raises jwt.InvalidTokenError or ValueError on failure.
     """
-    try:
-        payload = jwt.decode(
-            token_str,
-            _get_public_key(),
-            algorithms=["RS256"],
-            issuer="human-memory",
-            options={"require": ["exp", "iat", "jti", "sub", "iss", "scopes"]},
-        )
-    except jwt.ExpiredSignatureError:
-        raise
-    except jwt.InvalidTokenError:
-        raise
+    payload = jwt.decode(
+        token_str,
+        _get_public_key(),
+        algorithms=["RS256"],
+        issuer="human-memory",
+        options={"require": ["exp", "iat", "jti", "sub", "iss", "scopes"]},
+    )
 
     jti = payload["jti"]
 

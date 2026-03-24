@@ -8,16 +8,21 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 ## Current State
 
-**Phase 1: Complete.** Standalone service with PAT-only auth. 129 tests passing.
+**Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: Planned, not started.** See `docs/phase-1.5-plan.md`. Adds FTS5 search, briefing endpoint, MCP tool server, admin basics (backup, freeze), WAL integrity, observability. All standalone value — no AC/broker integration.
+**Phase 1.5: In progress.** See `docs/phase-1.5-plan.md`. 165 tests passing.
+- **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
+- Step 2 (Briefing): Not started
+- Step 3 (MCP): Not started
+- Step 4 (Admin/WAL): Not started
+- Step 5 (Observability): Not started
 
 ## Run & Test
 
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 129 tests
+pytest                                     # all 165 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -74,9 +79,9 @@ Phase 1.5 adds `memory:search` (v2 §6.4: search needs its own consent level —
 - **Namespace service:** `src/human_memory/services/namespace_service.py` — quota enforcement, namespace stats
 - **Audit service:** `src/human_memory/services/audit_service.py` — immutable append-only log
 
-## Database Schema (7 tables)
+## Database Schema (7 tables + 1 FTS)
 
-`accounts`, `memory_entries`, `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`
+`accounts`, `memory_entries`, `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `memory_fts` (FTS5 virtual table)
 
 Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 
@@ -170,12 +175,13 @@ tests/
 │   ├── test_json_canon.py               # Canonicalization, key validation, metadata validation
 │   ├── test_token_service.py            # PAT creation, validation, revocation
 │   ├── test_memory_service.py           # Store, retrieve, list, delete at service layer
+│   ├── test_search.py                   # FTS5: content extraction, indexing, search, namespace isolation, audit
 │   ├── test_account_service.py          # Accounts, magic links, sessions
 │   ├── test_rate_limiter.py             # Sliding window rate limiter
 │   └── test_email_service.py            # SMTP email service
 └── integration/
     └── test_api.py                      # Full HTTP stack: endpoints, auth, scopes,
-                                         #   namespace isolation, revoked tokens, quotas
+                                         #   namespace isolation, revoked tokens, quotas, search
 ```
 
 Every test gets an isolated SQLite database and fresh RS256 keys via the `isolated_env` autouse fixture.

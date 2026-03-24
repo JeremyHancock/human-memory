@@ -2,6 +2,7 @@
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from human_memory.config import settings
 
@@ -76,6 +77,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    key, value_text, metadata_text
+);
 """
 
 
@@ -100,6 +105,40 @@ def init_database() -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def extract_text_from_json(value: Any) -> str:
+    """Flatten a JSON value into searchable plaintext.
+
+    Extraction rules (from phase-1.5-plan.md):
+    - String values: included as-is
+    - Object keys: included (they carry semantic meaning)
+    - Numbers and booleans: included as their string representation
+    - Arrays: each element extracted recursively
+    - Nested objects: keys and values extracted recursively, flattened
+    - JSON structural characters excluded
+    """
+    tokens: list[str] = []
+    _extract_recursive(value, tokens)
+    return " ".join(tokens)
+
+
+def _extract_recursive(value: Any, tokens: list[str]) -> None:
+    """Recursively extract text tokens from a JSON value."""
+    if isinstance(value, str):
+        tokens.append(value)
+    elif isinstance(value, bool):
+        tokens.append(str(value).lower())
+    elif isinstance(value, (int, float)):
+        tokens.append(str(value))
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            tokens.append(k)
+            _extract_recursive(v, tokens)
+    elif isinstance(value, list):
+        for item in value:
+            _extract_recursive(item, tokens)
+    # None and other types are silently skipped
 
 
 def get_connection() -> sqlite3.Connection:

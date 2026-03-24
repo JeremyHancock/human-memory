@@ -9,6 +9,7 @@ from human_memory.models.auth import TokenClaims
 from human_memory.models.memory import (
     ListRequest,
     RetrieveRequest,
+    SearchRequest,
     StoreRequest,
 )
 from human_memory.services.memory_service import MemoryOperationError
@@ -80,6 +81,30 @@ async def list_keys(
             prefix=request.prefix,
             limit=request.limit,
             cursor=request.cursor,
+            issuer_id=claims.iss,
+            token_jti=claims.jti,
+        )
+        return result
+    except MemoryOperationError as e:
+        return JSONResponse(
+            status_code=e.status_code,
+            content={"error": e.error_code, "detail": e.detail, **e.extra},
+        )
+
+
+@router.post("/search")
+async def search(
+    request: SearchRequest,
+    claims: TokenClaims = Depends(require_scope("memory:search")),
+):
+    """Full-text search across namespace. Returns snippets, never full values."""
+    check_rate_limit(claims.sub, "search")
+
+    try:
+        result = memory_service.search(
+            namespace_id=claims.sub,
+            query=request.query,
+            limit=request.limit,
             issuer_id=claims.iss,
             token_jti=claims.jti,
         )

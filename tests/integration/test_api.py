@@ -210,8 +210,8 @@ class TestAuthFlow:
 class TestNamespaceIsolationHTTP:
     """Critical invariant: two tokens from different accounts cannot see each other's data."""
 
-    def _make_authed_client(self, client, email):
-        """Create an account + full-scope PAT and return (client_with_auth, account)."""
+    def _make_authed_token(self, email):
+        """Create an account + full-scope PAT and return (token_str, account)."""
         from human_memory.services.account_service import create_account
         from human_memory.services.token_service import create_pat
 
@@ -226,8 +226,8 @@ class TestNamespaceIsolationHTTP:
 
     def test_store_retrieve_isolated(self, client):
         """User A's documents are invisible to User B via the HTTP API."""
-        token_a, _ = self._make_authed_client(client, "alice@example.com")
-        token_b, _ = self._make_authed_client(client, "bob@example.com")
+        token_a, _ = self._make_authed_token("alice@example.com")
+        token_b, _ = self._make_authed_token("bob@example.com")
 
         # Alice stores a document
         client.headers["Authorization"] = f"Bearer {token_a}"
@@ -252,8 +252,8 @@ class TestNamespaceIsolationHTTP:
 
     def test_list_isolated(self, client):
         """User A's keys do not appear in User B's list."""
-        token_a, _ = self._make_authed_client(client, "carol@example.com")
-        token_b, _ = self._make_authed_client(client, "dave@example.com")
+        token_a, _ = self._make_authed_token("carol@example.com")
+        token_b, _ = self._make_authed_token("dave@example.com")
 
         # Carol stores
         client.headers["Authorization"] = f"Bearer {token_a}"
@@ -366,3 +366,83 @@ class TestQuotaEnforcementHTTP:
         r = client.post("/memory/store", json={"key": "test/overflow", "value": "b" * 40})
         assert r.status_code == 413
         assert r.json()["error"] == "quota_exceeded"
+
+
+class TestSearchHTTP:
+    """Integration tests for POST /memory/search through the full HTTP stack."""
+
+    @staticmethod
+    def _make_search_client(client, test_account):
+        """Create a PAT with memory:search scope and return an authed client."""
+        from human_memory.services.token_service import create_pat
+
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store", "memory:retrieve", "memory:list", "memory:search"],
+            name="search-test-token",
+            expires_in_days=30,
+        )
+        client.headers["Authorization"] = f"Bearer {token_str}"
+        return client
+
+    def test_search_success(self, client, test_account):
+        c = self._make_search_client(client, test_account)
+        c.post("/memory/store", json={"key": "test/doc", "value": {"content": "quantum computing research"}})
+        r = c.post("/memory/search", json={"query": "quantum"})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_results"] == 1
+        assert data["results"][0]["key"] == "test/doc"
+        assert "snippet" in data["results"][0]
+        assert "value" not in data["results"][0]
+
+    def test_search_no_results(self, client, test_account):
+        c = self._make_search_client(client, test_account)
+        c.post("/memory/store", json={"key": "test/doc", "value": {"content": "hello world"}})
+        r = c.post("/memory/search", json={"query": "nonexistent_xyz"})
+        assert r.status_code == 200
+        assert r.json()["total_results"] == 0
+
+    def test_search_empty_query_rejected(self, client, test_account):
+        c = self._make_search_client(client, test_account)
+        r = c.post("/memory/search", json={"query": ""})
+        assert r.status_code == 422
+
+    def test_search_requires_search_scope(self, authed_client):
+        """Token with only store/retrieve/list scopes cannot search (v2 §6.4)."""
+        client, _ = authed_client
+        # authed_client has store, retrieve, list — but NOT search
+        r = client.post("/memory/search", json={"query": "test"})
+        assert r.status_code == 403
+        assert r.json()["detail"]["error"] == "scope_insufficient"
+
+    def test_search_no_auth(self, client):
+        r = client.post("/memory/search", json={"query": "test"})
+        assert r.status_code == 401
+
+    def test_search_namespace_isolation(self, client, test_account):
+        """Search must never return results from other namespaces."""
+        from human_memory.services.account_service import create_account
+        from human_memory.services.token_service import create_pat
+
+        # User A stores a document
+        c_a = self._make_search_client(client, test_account)
+        c_a.post("/memory/store", json={"key": "test/secret", "value": {"content": "classified data alpha"}})
+
+        # User B creates account and searches
+        account_b = create_account("userb@example.com")
+        token_b, _, _ = create_pat(
+            account_id=account_b["id"],
+            namespace_id=account_b["namespace_id"],
+            scopes=["memory:store", "memory:search"],
+            name="b-token",
+            expires_in_days=30,
+        )
+        from fastapi.testclient import TestClient
+        from human_memory.main import app
+        client_b = TestClient(app)
+        client_b.headers["Authorization"] = f"Bearer {token_b}"
+        r = client_b.post("/memory/search", json={"query": "classified"})
+        assert r.status_code == 200
+        assert r.json()["total_results"] == 0

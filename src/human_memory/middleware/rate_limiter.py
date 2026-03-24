@@ -21,6 +21,7 @@ class SlidingWindowRateLimiter:
             "store": settings.RATE_LIMIT_STORE,
             "retrieve": settings.RATE_LIMIT_RETRIEVE,
             "list": settings.RATE_LIMIT_LIST,
+            "search": settings.RATE_LIMIT_SEARCH,
         }
         return limits.get(operation, 60)
 

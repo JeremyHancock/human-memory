@@ -32,8 +32,8 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(human_memory.database, "get_database_path", lambda: Path(db_path))
 
     import human_memory.services.token_service as ts
-    ts._private_key = None
-    ts._public_key = None
+    ts._key_cache["private"] = None
+    ts._key_cache["public"] = None
 
     # Generate keys and init DB
     from human_memory.utils.crypto import generate_rsa_keypair
