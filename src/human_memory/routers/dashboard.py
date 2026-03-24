@@ -42,8 +42,7 @@ async def overview(request: Request, account=Depends(_require_session)):
     prefix_entries = memory_service.get_top_prefixes(account["namespace_id"], max_prefixes=5)
     top_prefixes = [(p["prefix"], p["count"]) for p in prefix_entries]
 
-    return templates.TemplateResponse("dashboard/overview.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/overview.html", {
         "account": account,
         "usage": usage,
         "pats_count": len(pats),
@@ -67,8 +66,7 @@ async def browse(
         limit=50,
         cursor=cursor,
     )
-    return templates.TemplateResponse("dashboard/browse.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/browse.html", {
         "account": account,
         "keys": result["keys"],
         "next_cursor": result["next_cursor"],
@@ -86,8 +84,7 @@ async def view_document(request: Request, key: str, account=Depends(_require_ses
 
     formatted_value = json.dumps(result["value"], indent=2, ensure_ascii=False)
 
-    return templates.TemplateResponse("dashboard/document.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/document.html", {
         "account": account,
         "key": key,
         "value_formatted": formatted_value,
@@ -111,8 +108,7 @@ async def delete_document(key: str, account=Depends(_require_session)):
 async def tokens_page(request: Request, account=Depends(_require_session)):
     """PAT management page."""
     pats = token_service.list_pats_for_account(account["id"])
-    return templates.TemplateResponse("dashboard/tokens.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/tokens.html", {
         "account": account,
         "tokens": pats,
     })
@@ -121,8 +117,7 @@ async def tokens_page(request: Request, account=Depends(_require_session)):
 @router.get("/tokens/create", response_class=HTMLResponse)
 async def create_token_page(request: Request, account=Depends(_require_session)):
     """PAT creation form."""
-    return templates.TemplateResponse("dashboard/token_create.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/token_create.html", {
         "account": account,
     })
 
@@ -137,8 +132,7 @@ async def audit_page(
     result = audit_service.get_audit_log(
         account["namespace_id"], limit=50, cursor=cursor,
     )
-    return templates.TemplateResponse("dashboard/audit.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/audit.html", {
         "account": account,
         "entries": result["entries"],
         "next_cursor": result["next_cursor"],
@@ -169,8 +163,7 @@ First move: call POST {settings.BASE_URL}/memory/list with no prefix to see what
 
 If you do not have a token, ask the human to create a Personal Access Token from their Human Memory dashboard."""
 
-    return templates.TemplateResponse("dashboard/setup.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard/setup.html", {
         "account": account,
         "bootstrap_prompt": bootstrap_prompt,
         "base_url": settings.BASE_URL,

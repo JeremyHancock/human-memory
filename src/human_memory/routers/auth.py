@@ -37,7 +37,7 @@ def _require_session(account=Depends(_get_session_account)):
 @router.get("/auth/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     """Render the login page."""
-    return templates.TemplateResponse("auth/login.html", {"request": request, "account": None})
+    return templates.TemplateResponse(request, "auth/login.html", {"account": None})
 
 
 @router.post("/auth/login")
