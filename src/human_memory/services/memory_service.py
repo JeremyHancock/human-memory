@@ -389,6 +389,9 @@ def list_keys(
 
 def delete_key(namespace_id: str, key: str) -> bool:
     """Delete a key (human-only, via dashboard). Returns True if deleted, False if not found."""
+    if not namespace_service.check_writable(namespace_id):
+        raise MemoryOperationError("namespace_frozen", "Namespace is frozen for migration", status_code=503)
+
     conn = get_connection()
     try:
         row = conn.execute(

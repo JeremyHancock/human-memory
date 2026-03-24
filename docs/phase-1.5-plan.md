@@ -17,11 +17,10 @@
 **Why first:** The highest-value standalone feature. Agents currently need exact keys to find memories. Search lets them discover relevant content by meaning, which changes how useful HM is in practice.
 
 **Database changes:**
-- FTS5 virtual table using external content pattern (keeps FTS index synced with `memory_entries`):
+- FTS5 virtual table for full-text search. **Implementation note:** The design specified the external content pattern (`content=memory_entries, content_rowid=rowid`), but the implementation uses a standalone FTS table with explicit sync on store/delete. This works correctly but stores data twice. Migration to external-content is deferred to Phase 2 (requires schema migration + trigger setup). Current standalone DDL:
   ```sql
   CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
-      key, value_text, metadata_text,
-      content=memory_entries, content_rowid=rowid
+      key, value_text, metadata_text
   );
   ```
 - **Content extraction:** `value_text` is a flattened plaintext extraction of `value_json`. Extraction rules:
@@ -206,12 +205,12 @@ Structured logging → queryable operational metrics. **This step is genuinely o
 | 1 | Search (FTS5) | Phase 1 storage | Highest standalone value for agents | **Complete** |
 | 2 | Briefing endpoint | Phase 1 API | Independent of Step 1, high agent value | **Complete** |
 | 3 | MCP tool server | Steps 1, 2 | MCP should advertise all tools including search + briefing | **Complete** |
-| 4 | Data safety & admin | Phase 1 | Can't call it a standalone service without backup and WAL safety | Not started |
-| 5 | Schema versioning | Phase 1 | Must exist before any production DB; blocks upgrade story | Not started |
-| 6 | Production deployment guide | Steps 4, 5 | Documents backup + migration; the "how to actually deploy this" page | Not started |
-| 7 | Observability upgrades | None | Optional polish; structured logging already covers basics | Not started |
+| 4 | Data safety & admin | Phase 1 | Can't call it a standalone service without backup and WAL safety | **Complete** |
+| 5 | Schema versioning | Phase 1 | Must exist before any production DB; blocks upgrade story | **Complete** |
+| 6 | Production deployment guide | Steps 4, 5 | Documents backup + migration; the "how to actually deploy this" page | **Complete** |
+| 7 | Observability upgrades | None | Optional polish; structured logging already covers basics | **Complete** |
 
-**Steps 1–3 are complete.** Step 4 is the next priority — it's what makes the service trustworthy with real data. Step 5 is small but must happen before any production database exists. Step 6 depends on 4 and 5. Step 7 is independent and optional.
+**All steps are complete.** Steps 1–3 delivered agent features (search, briefing, MCP). Steps 4–6 delivered operational trust (backup, schema versioning, deployment guide). Step 7 added observability (counters, enhanced health).
 
 ### Phase 1.5 completion criteria
 
@@ -231,6 +230,7 @@ These will be defined by AC's onboarding process, not pre-built by HM:
 - Account linking / namespace merging
 - Prefix scoping in tokens (Round 8 D5 — search must be forward-compatible with this)
 - Automated WAL archiving to S3 (required before beta per v2 §8.6)
+- FTS5 external-content migration — current standalone table works but duplicates data; migrate to `content=memory_entries, content_rowid=rowid` with triggers (requires schema migration v1→v2)
 
 ---
 

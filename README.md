@@ -41,7 +41,7 @@ docker run -p 8000:8000 -v hm-data:/app/data human-memory
 
 ## API
 
-All memory endpoints require `Authorization: Bearer <PAT>`. Tokens are scoped to `memory:store`, `memory:retrieve`, and/or `memory:list`.
+All memory endpoints require `Authorization: Bearer <PAT>`. Tokens are scoped to `memory:store`, `memory:retrieve`, `memory:list`, and/or `memory:search`.
 
 ### Memory
 
@@ -50,6 +50,8 @@ All memory endpoints require `Authorization: Bearer <PAT>`. Tokens are scoped to
 | `POST /memory/store` | `memory:store` | Create or update a JSON document at a key |
 | `POST /memory/retrieve` | `memory:retrieve` | Retrieve a document by exact key (always 200, `found: true/false`) |
 | `POST /memory/list` | `memory:list` | List keys by prefix with cursor pagination (metadata only, never values) |
+| `POST /memory/search` | `memory:search` | Full-text search across memories (returns snippets, never full values) |
+| `POST /memory/briefing` | `memory:list` | Namespace summary — counts, quota, top prefixes, recent keys |
 
 ### Auth & Tokens
 
@@ -61,11 +63,26 @@ All memory endpoints require `Authorization: Bearer <PAT>`. Tokens are scoped to
 | `GET /api/tokens` | Session | List active PATs |
 | `POST /api/tokens/{jti}/revoke` | Session | Revoke a PAT |
 
+### Admin
+
+| Endpoint | Auth | Description |
+|----------|------|-------------|
+| `POST /admin/backup` | `X-Admin-Key` | Create an atomic database backup |
+| `GET /admin/namespace/{id}/status` | `X-Admin-Key` | Get namespace status (writable, quota, counts) |
+| `POST /admin/namespace/{id}/set-writable` | `X-Admin-Key` | Freeze or thaw a namespace |
+
+### MCP
+
+| Endpoint | Description |
+|----------|-------------|
+| `POST /mcp` | JSON-RPC 2.0 MCP tool server (store, retrieve, list, search, briefing) |
+| `GET /.well-known/mcp.json` | MCP discovery metadata |
+
 ### Other
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /health` | Health check |
+| `GET /health` | Health check with operational metrics (uptime, DB size, counters) |
 | `GET /bootstrap` | Agent bootstrap prompt with API instructions |
 
 ---

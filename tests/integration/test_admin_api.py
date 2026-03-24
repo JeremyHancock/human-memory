@@ -6,6 +6,7 @@ import pytest
 
 import human_memory.middleware.admin_auth as admin_auth_module
 import human_memory.routers.admin as admin_router_module
+from human_memory.config import VERSION
 
 
 @pytest.fixture
@@ -106,7 +107,7 @@ class TestHealthEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "ok"
-        assert data["version"] == "0.1.0"
+        assert data["version"] == VERSION
         assert "uptime_seconds" in data
         assert "db_size_bytes" in data
         assert "wal_size_bytes" in data
@@ -127,29 +128,30 @@ class TestObservabilityCounters:
     def test_store_increments_counter(self, authed_client):
         """A store request increments the store operation counter."""
         client, account = authed_client
+        before = client.get("/health").json()["operations"].get("store", 0)
         client.post("/memory/store", json={"key": "test/obs/doc", "value": {"a": 1}})
-        resp = client.get("/health")
-        data = resp.json()
-        assert data["operations"].get("store", 0) >= 1
+        after = client.get("/health").json()["operations"].get("store", 0)
+        assert after == before + 1
 
     def test_retrieve_increments_counter(self, authed_client):
         """A retrieve request increments the retrieve operation counter."""
         client, account = authed_client
+        before = client.get("/health").json()["operations"].get("retrieve", 0)
         client.post("/memory/retrieve", json={"key": "test/obs/doc"})
-        resp = client.get("/health")
-        data = resp.json()
-        assert data["operations"].get("retrieve", 0) >= 1
+        after = client.get("/health").json()["operations"].get("retrieve", 0)
+        assert after == before + 1
 
     def test_status_2xx_increments(self, client):
         """Successful requests increment the 2xx counter."""
+        before = client.get("/health").json()["status_codes"].get("2xx", 0)
         client.get("/health")
-        resp = client.get("/health")
-        data = resp.json()
-        assert data["status_codes"].get("2xx", 0) >= 2
+        after = client.get("/health").json()["status_codes"].get("2xx", 0)
+        # 'before' read is itself a 2xx, plus the middle /health, plus the 'after' read = 3 more
+        assert after >= before + 2
 
     def test_status_4xx_increments(self, client):
         """Unauthorized requests increment the 4xx counter."""
+        before = client.get("/health").json()["status_codes"].get("4xx", 0)
         client.post("/memory/store", json={"key": "test/obs/doc", "value": {"a": 1}})
-        resp = client.get("/health")
-        data = resp.json()
-        assert data["status_codes"].get("4xx", 0) >= 1
+        after = client.get("/health").json()["status_codes"].get("4xx", 0)
+        assert after == before + 1

@@ -169,6 +169,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 - WAL archiving to S3 (post Phase 1.5)
 - PostgreSQL migration (Phase 4)
 - Prefix scoping in tokens (Phase 2 — PATs get full namespace access)
+- FTS5 external-content migration (Phase 2 — current standalone table works but duplicates data; migrate to `content=memory_entries` with triggers)
 
 ## Test Structure
 

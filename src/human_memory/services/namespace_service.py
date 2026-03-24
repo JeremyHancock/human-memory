@@ -126,14 +126,14 @@ def set_namespace_writable(namespace_id: str, writable: bool) -> dict | None:
     """Set a namespace's writable flag (freeze/thaw). Returns updated status or None if not found."""
     conn = get_connection()
     try:
-        conn.execute(
+        cursor = conn.execute(
             """UPDATE namespace_status
                SET writable = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                WHERE namespace_id = ?""",
             (1 if writable else 0, namespace_id),
         )
         conn.commit()
-        if conn.total_changes == 0:
+        if cursor.rowcount == 0:
             return None
         return get_namespace_status(namespace_id)
     finally:

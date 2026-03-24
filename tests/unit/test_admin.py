@@ -3,6 +3,7 @@
 import pytest
 
 import human_memory.middleware.admin_auth as admin_auth_module
+import human_memory.routers.admin as admin_router_module
 
 
 class TestAdminAuth:
@@ -12,24 +13,24 @@ class TestAdminAuth:
         """When ADMIN_API_KEY is empty, return 401."""
         resp = client.post("/admin/backup")
         assert resp.status_code == 401
-        assert resp.json()["detail"]["error"] == "admin_not_configured"
+        assert resp.json()["detail"]["error"] == "unauthorized"
 
     def test_reject_wrong_key(self, client, monkeypatch):
-        """When ADMIN_API_KEY is set but wrong key provided, return 403."""
+        """When ADMIN_API_KEY is set but wrong key provided, return 401."""
         monkeypatch.setattr(admin_auth_module.settings, "ADMIN_API_KEY", "correct-key")
         resp = client.post("/admin/backup", headers={"X-Admin-Key": "wrong-key"})
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     def test_reject_missing_header(self, client, monkeypatch):
-        """When ADMIN_API_KEY is set but no header provided, return 403."""
+        """When ADMIN_API_KEY is set but no header provided, return 401."""
         monkeypatch.setattr(admin_auth_module.settings, "ADMIN_API_KEY", "correct-key")
         resp = client.post("/admin/backup")
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     def test_accept_correct_key(self, client, monkeypatch, tmp_path):
         """When correct key is provided, request succeeds."""
         monkeypatch.setattr(admin_auth_module.settings, "ADMIN_API_KEY", "correct-key")
-        monkeypatch.setattr(admin_auth_module.settings, "BACKUP_PATH", str(tmp_path / "backups"))
+        monkeypatch.setattr(admin_router_module.settings, "BACKUP_PATH", str(tmp_path / "backups"))
         resp = client.post("/admin/backup", headers={"X-Admin-Key": "correct-key"})
         assert resp.status_code == 200
 

@@ -1,6 +1,6 @@
 """Admin endpoints: backup, namespace status, freeze/thaw."""
 
-import shutil
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,8 +17,7 @@ router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(requir
 
 @router.post("/backup")
 async def create_backup():
-    """Checkpoint WAL and copy the database to the backup directory."""
-    db_path = Path(settings.DATABASE_PATH)
+    """Create an atomic backup of the database using sqlite3.Connection.backup()."""
     backup_dir = Path(settings.BACKUP_PATH)
     backup_dir.mkdir(parents=True, exist_ok=True)
 
@@ -26,15 +25,17 @@ async def create_backup():
     backup_filename = f"human_memory_{timestamp}.db"
     backup_path = backup_dir / backup_filename
 
-    # Checkpoint WAL before copying
-    conn = get_connection()
+    # Use sqlite3 backup API — atomic, handles WAL correctly
+    source = get_connection()
     try:
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        dest = sqlite3.connect(str(backup_path))
+        try:
+            source.backup(dest)
+        finally:
+            dest.close()
     finally:
-        conn.close()
+        source.close()
 
-    # Copy database file
-    shutil.copy2(str(db_path), str(backup_path))
     size_bytes = backup_path.stat().st_size
 
     return {

@@ -13,7 +13,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from human_memory.config import settings
+from human_memory.config import VERSION, settings
 from human_memory.database import get_connection, init_database
 from human_memory.mcp_server import router as mcp_router
 from human_memory.routers import admin, auth, dashboard, memory
@@ -53,19 +53,29 @@ _PATH_TO_OP = {
 }
 
 
+def _sync_wal_checkpoint(mode: str = "PASSIVE") -> tuple[int, int, int]:
+    """Run WAL checkpoint synchronously (for use in run_in_executor)."""
+    conn = get_connection()
+    try:
+        result = conn.execute(f"PRAGMA wal_checkpoint({mode})").fetchone()
+        return result[0], result[1], result[2]
+    finally:
+        conn.close()
+
+
 async def _wal_checkpoint_loop():
     """Background task: periodic WAL checkpoint."""
     global _last_checkpoint_time
+    loop = asyncio.get_running_loop()
     while True:
         await asyncio.sleep(settings.WAL_CHECKPOINT_INTERVAL_SECONDS)
         try:
-            conn = get_connection()
-            try:
-                result = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+            busy, log_frames, checkpointed = await loop.run_in_executor(
+                None, _sync_wal_checkpoint, "PASSIVE"
+            )
+            with _counter_lock:
                 _last_checkpoint_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                log.info("wal_checkpoint", mode="passive", busy=result[0], log_frames=result[1], checkpointed=result[2])
-            finally:
-                conn.close()
+            log.info("wal_checkpoint", mode="passive", busy=busy, log_frames=log_frames, checkpointed=checkpointed)
         except Exception:
             log.exception("wal_checkpoint_failed")
 
@@ -75,7 +85,7 @@ async def lifespan(_app: FastAPI):
     """Application startup and shutdown."""
     global _app_start_time
 
-    log.info("starting_human_memory", version="0.1.0")
+    log.info("starting_human_memory", version=VERSION)
 
     # Generate RS256 keys if not present
     generate_rsa_keypair(settings.JWT_PRIVATE_KEY_PATH, settings.JWT_PUBLIC_KEY_PATH)
@@ -90,7 +100,7 @@ async def lifespan(_app: FastAPI):
 
     log.info(
         "startup_complete",
-        version="0.1.0",
+        version=VERSION,
         database=settings.DATABASE_PATH,
         keys=settings.JWT_PRIVATE_KEY_PATH,
         smtp_configured=bool(settings.SMTP_USERNAME),
@@ -109,12 +119,14 @@ async def lifespan(_app: FastAPI):
 
     # Final WAL checkpoint on shutdown
     try:
-        conn = get_connection()
-        try:
-            result = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-            log.info("shutdown_wal_checkpoint", mode="truncate", busy=result[0], log_frames=result[1], checkpointed=result[2])
-        finally:
-            conn.close()
+        loop = asyncio.get_running_loop()
+        busy, log_frames, checkpointed = await loop.run_in_executor(
+            None, _sync_wal_checkpoint, "TRUNCATE"
+        )
+        if busy != 0:
+            log.warning("shutdown_wal_checkpoint_incomplete", mode="truncate", busy=busy, log_frames=log_frames, checkpointed=checkpointed)
+        else:
+            log.info("shutdown_wal_checkpoint", mode="truncate", busy=busy, log_frames=log_frames, checkpointed=checkpointed)
     except Exception:
         log.exception("shutdown_wal_checkpoint_failed")
 
@@ -124,7 +136,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Human Memory",
     description="Human-owned persistent state for AI agents",
-    version="0.1.0",
+    version=VERSION,
     lifespan=lifespan,
 )
 
@@ -195,6 +207,7 @@ async def health():
     with _counter_lock:
         ops = dict(_op_counts)
         statuses = dict(_status_counts)
+        checkpoint_time = _last_checkpoint_time
 
     return {
         "status": "ok",
@@ -202,7 +215,7 @@ async def health():
         "uptime_seconds": uptime,
         "db_size_bytes": db_size,
         "wal_size_bytes": wal_size,
-        "last_checkpoint": _last_checkpoint_time,
+        "last_checkpoint": checkpoint_time,
         "operations": ops,
         "status_codes": statuses,
     }
