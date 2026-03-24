@@ -1,10 +1,13 @@
-"""SQLite database setup, connection management, and schema initialization."""
+"""SQLite database setup, connection management, schema initialization, and migrations."""
 
 import sqlite3
+import structlog
 from pathlib import Path
 from typing import Any
 
 from human_memory.config import settings
+
+log = structlog.get_logger()
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -81,15 +84,86 @@ CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
     key, value_text, metadata_text
 );
+
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
 """
+
+# Schema version for the baseline schema above.
+BASELINE_VERSION = 1
+
+# Migration registry: list of (version, description, callable).
+# Each callable receives a sqlite3.Connection and runs within a transaction.
+# Add new migrations here as the schema evolves.
+MIGRATIONS: list[tuple[int, str, Any]] = [
+    # Example for future use:
+    # (2, "Add issuer registration table", migrate_v1_to_v2),
+]
 
 
 def get_database_path() -> Path:
     return Path(settings.DATABASE_PATH)
 
 
+def _get_current_version(conn: sqlite3.Connection) -> int:
+    """Get the current schema version, or 0 if no version has been recorded."""
+    row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
+    return row[0] if row[0] is not None else 0
+
+
+def _run_migrations(db_path: Path) -> None:
+    """Run any pending migrations above the current schema version.
+
+    Uses isolation_level=None (manual transaction control) so that DDL
+    statements like CREATE TABLE can be rolled back on failure.
+    """
+    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+
+        current = _get_current_version(conn)
+
+        if current == 0:
+            # Fresh DB or pre-versioning DB — record baseline version
+            conn.execute(
+                "INSERT INTO schema_version (version) VALUES (?)", (BASELINE_VERSION,)
+            )
+            current = BASELINE_VERSION
+            log.info("schema_version_initialized", version=current)
+
+        for version, description, migrate_fn in MIGRATIONS:
+            if version > current:
+                log.info(
+                    "schema_migration_starting", version=version, description=description
+                )
+                try:
+                    conn.execute("BEGIN IMMEDIATE")
+                    migrate_fn(conn)
+                    conn.execute(
+                        "INSERT INTO schema_version (version) VALUES (?)", (version,)
+                    )
+                    conn.execute("COMMIT")
+                    log.info("schema_migration_complete", version=version)
+                except Exception:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except Exception:
+                        pass
+                    log.exception("schema_migration_failed", version=version)
+                    raise
+
+        final = _get_current_version(conn)
+        log.info("schema_ready", version=final)
+    finally:
+        conn.close()
+
+
 def init_database() -> None:
-    """Initialize the database: create directory, file, WAL mode, and schema."""
+    """Initialize the database: create directory, file, WAL mode, schema, and run migrations."""
     db_path = get_database_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -105,6 +179,8 @@ def init_database() -> None:
         conn.commit()
     finally:
         conn.close()
+
+    _run_migrations(db_path)
 
 
 def extract_text_from_json(value: Any) -> str:
