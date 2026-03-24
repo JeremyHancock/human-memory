@@ -120,3 +120,21 @@ def get_namespace_usage(namespace_id: str) -> dict:
         "document_count": status["document_count"],
         "max_documents": settings.NAMESPACE_MAX_DOCUMENTS,
     }
+
+
+def set_namespace_writable(namespace_id: str, writable: bool) -> dict | None:
+    """Set a namespace's writable flag (freeze/thaw). Returns updated status or None if not found."""
+    conn = get_connection()
+    try:
+        conn.execute(
+            """UPDATE namespace_status
+               SET writable = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+               WHERE namespace_id = ?""",
+            (1 if writable else 0, namespace_id),
+        )
+        conn.commit()
+        if conn.total_changes == 0:
+            return None
+        return get_namespace_status(namespace_id)
+    finally:
+        conn.close()

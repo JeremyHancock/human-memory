@@ -10,12 +10,16 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: In progress.** See `docs/phase-1.5-plan.md`. 201 tests passing.
+**Phase 1.5: In progress.** See `docs/phase-1.5-plan.md`. 218 tests passing.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
 - **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
 - **Step 3 (MCP): Complete.** `POST /mcp` JSON-RPC 2.0 endpoint, `GET /.well-known/mcp.json` discovery. Manual dispatch (SDK transport has mounting bug). 5 tools: store, retrieve, list, search, briefing. Scope enforcement per tool.
-- Step 4 (Admin/WAL): Not started
-- Step 5 (Observability): Not started
+- **Step 4 (Data Safety & Admin): Complete.** WAL checkpoint on shutdown + background 5-min PASSIVE checkpoint, `POST /admin/backup`, `GET /admin/namespace/{id}/status`, `POST /admin/namespace/{id}/set-writable` (freeze/thaw), enhanced `/health` with uptime/db_size/wal_size/last_checkpoint. Admin auth via `X-Admin-Key` header with timing-safe comparison.
+- Step 5 (Schema Versioning): Not started — `schema_version` table, startup migration runner, current schema = version 1.
+- Step 6 (Deployment Guide): Not started — Docker Compose + TLS, env vars, backup cron, upgrade procedure. Depends on Steps 4–5.
+- Step 7 (Observability): Not started — optional. Counters, enhanced health, startup banner.
+
+**Phase 1.5 completion = Steps 4–6.** Step 7 is nice-to-have. The "standalone service" label requires operational trust (backup, safe upgrades, deployment docs), not just functional completeness.
 
 ## Run & Test
 
@@ -150,8 +154,8 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 | Decision | Constraint |
 |----------|------------|
 | "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
-| Phase ordering | Phase 1 = standalone PAT service. Phase 2 = AC integration. Phase 3+ = search, delete, second broker. |
-| Phase 1.5 reordering | Search, briefing, MCP pulled forward for standalone value. This is a deliberate deviation from the original phasing, documented in `phase-1.5-plan.md`. |
+| Phase ordering | Phase 1 = standalone PAT service. Phase 1.5 = operational readiness (search, briefing, MCP, data safety, schema versioning, deployment guide). Phase 2 = AC integration. Phase 3+ = delete, second broker. |
+| Phase 1.5 scope | Steps 1–3 (search, briefing, MCP) delivered agent features. Steps 4–6 (data safety, schema versioning, deployment guide) deliver operational trust. Both are required for the "standalone service" label. Step 7 (observability) is optional. |
 | Trust Lever Principle | Prefix scoping is a human-controlled trust lever, not a default restriction. Full namespace access for trusted agents is intentional — narrow scoping is for untrusted/single-purpose agents. Never assume minimal access is more correct than full access. |
 
 ## What's Deferred (Don't Build This)

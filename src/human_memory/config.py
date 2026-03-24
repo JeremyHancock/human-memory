@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_LIST: int = 120
     RATE_LIMIT_SEARCH: int = 120
 
+    # Admin
+    ADMIN_API_KEY: str = ""
+    BACKUP_PATH: str = "data/backups"
+    WAL_CHECKPOINT_INTERVAL_SECONDS: int = 300
+
     # Logging
     LOG_LEVEL: str = "info"
     LOG_FORMAT: str = "json"

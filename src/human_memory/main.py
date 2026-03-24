@@ -1,17 +1,20 @@
 """Human Memory — FastAPI application entry point."""
 
+import asyncio
 import logging
-import time
+import os
+import time as _time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from human_memory.config import settings
-from human_memory.database import init_database
+from human_memory.database import get_connection, init_database
 from human_memory.mcp_server import router as mcp_router
-from human_memory.routers import auth, dashboard, memory
+from human_memory.routers import admin, auth, dashboard, memory
 from human_memory.utils.crypto import generate_rsa_keypair
 
 structlog.configure(
@@ -30,10 +33,32 @@ structlog.configure(
 
 log = structlog.get_logger()
 
+_app_start_time: float = 0.0
+_last_checkpoint_time: str | None = None
+
+
+async def _wal_checkpoint_loop():
+    """Background task: periodic WAL checkpoint."""
+    global _last_checkpoint_time
+    while True:
+        await asyncio.sleep(settings.WAL_CHECKPOINT_INTERVAL_SECONDS)
+        try:
+            conn = get_connection()
+            try:
+                result = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+                _last_checkpoint_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                log.info("wal_checkpoint", mode="passive", busy=result[0], log_frames=result[1], checkpointed=result[2])
+            finally:
+                conn.close()
+        except Exception:
+            log.exception("wal_checkpoint_failed")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Application startup and shutdown."""
+    global _app_start_time
+
     log.info("starting_human_memory", version="0.1.0")
 
     # Generate RS256 keys if not present
@@ -44,7 +69,28 @@ async def lifespan(_app: FastAPI):
     init_database()
     log.info("database_ready", path=settings.DATABASE_PATH)
 
+    _app_start_time = _time.monotonic()
+    checkpoint_task = asyncio.create_task(_wal_checkpoint_loop())
+
     yield
+
+    # Cancel background checkpoint
+    checkpoint_task.cancel()
+    try:
+        await checkpoint_task
+    except asyncio.CancelledError:
+        pass
+
+    # Final WAL checkpoint on shutdown
+    try:
+        conn = get_connection()
+        try:
+            result = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            log.info("shutdown_wal_checkpoint", mode="truncate", busy=result[0], log_frames=result[1], checkpointed=result[2])
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("shutdown_wal_checkpoint_failed")
 
     log.info("shutting_down")
 
@@ -63,6 +109,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(memory.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
+app.include_router(admin.router)
 
 # MCP tool server (JSON-RPC 2.0 at /mcp)
 app.include_router(mcp_router)
@@ -71,9 +118,9 @@ app.include_router(mcp_router)
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     """Log every request with method, path, status, and latency."""
-    start = time.monotonic()
+    start = _time.monotonic()
     response = await call_next(request)
-    elapsed_ms = (time.monotonic() - start) * 1000
+    elapsed_ms = (_time.monotonic() - start) * 1000
 
     log.info(
         "request",
@@ -87,8 +134,30 @@ async def log_requests(request: Request, call_next):
 
 @app.get("/health")
 async def health():
-    """Health check endpoint."""
-    return {"status": "ok", "version": "0.1.0"}
+    """Health check endpoint with operational info."""
+    db_path = settings.DATABASE_PATH
+    wal_path = db_path + "-wal"
+
+    try:
+        db_size = os.path.getsize(db_path)
+    except OSError:
+        db_size = 0
+
+    try:
+        wal_size = os.path.getsize(wal_path)
+    except OSError:
+        wal_size = 0
+
+    uptime = round(_time.monotonic() - _app_start_time, 1) if _app_start_time > 0 else 0
+
+    return {
+        "status": "ok",
+        "version": "0.1.0",
+        "uptime_seconds": uptime,
+        "db_size_bytes": db_size,
+        "wal_size_bytes": wal_size,
+        "last_checkpoint": _last_checkpoint_time,
+    }
 
 
 @app.get("/bootstrap")

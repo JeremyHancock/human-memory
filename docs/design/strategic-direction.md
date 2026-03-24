@@ -114,10 +114,14 @@ After standalone HM works end-to-end, integrate with AgentCafe. This tests wheth
 
 ---
 
+### Phase 1.5: Standalone Operational Readiness (in progress)
+
+Search, briefing, and MCP were pulled forward from Phase 3+ into Phase 1.5 because they deliver immediate standalone value. Steps 1–3 (search, briefing, MCP) are complete. Steps 4–6 (data safety, schema versioning, deployment guide) are the remaining work — see `docs/phase-1.5-plan.md`.
+
+**Phase 1.5 completion criteria:** A technical user other than the author can deploy HM in production, back up their data, and upgrade safely. The "standalone service" label requires operational trust, not just functional completeness.
+
 ### Phase 3+: Future (do not build yet)
 
-- MCP tool server (Phase 2 — after broker integration proves the API surface)
-- Search (FTS5 or embeddings — separate endpoint, separate consent level)
 - Agent-facing delete (after per-action scoping is proven)
 - Second broker onboarding (proves multi-issuer architecture)
 - Cross-platform identity resolution
@@ -140,8 +144,8 @@ These were listed as unresolved in v2. Answers below unblock Phase 1.
 | OQ-6 | PAT scopes | `memory:store`, `memory:retrieve`, `memory:list`. Any combination. Max TTL: 365 days. |
 | OQ-7 | PAT format | JWT. Same validation path as broker tokens. `iss: "human-memory"`. |
 | OQ-8 | Revocation table scale | Prune after `expires_at`. Max 365-day retention. Fine for Phase 1 volumes. |
-| OQ-9 | MCP tool schema | Defer to Phase 2. Focus on REST API first. |
-| OQ-10 | `/mcp/discover` timing | Phase 2. |
+| OQ-9 | MCP tool schema | ~~Defer to Phase 2.~~ **Done** — shipped in Phase 1.5 Step 3. JSON-RPC 2.0 at `POST /mcp`, 5 tools. |
+| OQ-10 | `/mcp/discover` timing | ~~Phase 2.~~ **Done** — `GET /.well-known/mcp.json` shipped in Phase 1.5 Step 3. |
 | OQ-11 | List sort order | By key name ascending. Natural for prefix browsing. |
 | OQ-12 | Cursor format | Opaque base64-encoded key. Implementation detail, not part of API contract. |
 | OQ-13 | SQLite → PostgreSQL | Flag-day migration with tested restore procedure. Phase 4. |
