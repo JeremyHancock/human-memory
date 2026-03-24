@@ -147,6 +147,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 | "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
 | Phase ordering | Phase 1 = standalone PAT service. Phase 2 = AC integration. Phase 3+ = search, delete, second broker. |
 | Phase 1.5 reordering | Search, briefing, MCP pulled forward for standalone value. This is a deliberate deviation from the original phasing, documented in `phase-1.5-plan.md`. |
+| Trust Lever Principle | Prefix scoping is a human-controlled trust lever, not a default restriction. Full namespace access for trusted agents is intentional — narrow scoping is for untrusted/single-purpose agents. Never assume minimal access is more correct than full access. |
 
 ## What's Deferred (Don't Build This)
 

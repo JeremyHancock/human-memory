@@ -190,6 +190,18 @@ HM is the anchor store. AC is the mall. The anchor store must be great on its ow
 
 ---
 
+## The Trust Lever Principle
+
+Prefix scoping (Round 8 D5) lets a token restrict an agent to specific key prefixes — `travel/`, `health/`, etc. This is not a mandate for minimal access. It is a trust lever that the human controls.
+
+A general-purpose assistant the human relies on daily should probably get **full namespace access** — because artificially narrowing its view prevents it from seeing connections across domains that the human would benefit from. A health agent scoped only to `health/` can't notice that the financial stress under `finances/` is relevant to the treatment decisions it's helping with. A career agent scoped to `career/` can't factor in the health situation affecting availability. The cross-domain insight is the point of having a capable agent.
+
+A one-off agent formatting a spreadsheet gets scoped to one prefix and nothing else. It doesn't need to see anything beyond its task, and the human has no reason to trust it broadly.
+
+**The human decides.** Different agents earn different levels of trust. The system must enable both full access and narrow scoping equally well, and never assume one is more correct than the other. The default for self-issued PATs is full namespace access — that's intentional, not a gap to be closed.
+
+---
+
 ## One Constraint for the Team
 
 Build with this invariant: **every human's data must be isolated by namespace.** No agent should ever be able to read another human's memories. No operation should ever cross namespace boundaries. This is non-negotiable and must be enforced at the storage layer, not just the auth layer.
