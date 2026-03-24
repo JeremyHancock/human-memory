@@ -2,7 +2,7 @@
 
 Human-owned persistent state for AI agents. Durable, structured, cross-session memory under explicit human control.
 
-**Status:** Phase 1 complete — standalone service with PAT auth, running and tested.
+**Status:** Phase 1.5 complete — standalone service with PAT auth, FTS5 search, MCP tool server, admin/backup endpoints, schema versioning, and production deployment guide.
 
 ---
 
@@ -150,7 +150,7 @@ pytest tests/integration/
 pytest -v --tb=short
 ```
 
-**129 tests** covering JSON canonicalization, token lifecycle, memory operations, account management, rate limiting, email service, namespace isolation, quota enforcement, auth flows, and the full HTTP API.
+**225 tests** covering JSON canonicalization, token lifecycle, memory operations, account management, rate limiting, email service, namespace isolation, quota enforcement, auth flows, admin endpoints, schema versioning, and the full HTTP API.
 
 ---
 
@@ -163,13 +163,17 @@ Key variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SECRET_KEY` | `change-me-in-production` | Session cookie signing key |
+| `ADMIN_API_KEY` | — | Admin endpoint auth (backup, freeze). Required in production. |
 | `DATABASE_PATH` | `data/human_memory.db` | SQLite database location |
 | `BASE_URL` | `http://localhost:8000` | Public URL (used in magic links, bootstrap) |
 | `SMTP_HOST` / `SMTP_USERNAME` / `SMTP_PASSWORD` | — | SMTP for magic links (optional in dev) |
+| `BACKUP_PATH` | `data/backups` | Directory for database backups |
 | `LOG_LEVEL` | `info` | Logging level |
 | `LOG_FORMAT` | `json` | `json` or `console` |
 
 RS256 keys are auto-generated on first run if not present at the configured paths.
+
+For production deployment (Docker Compose, TLS, backups, upgrades), see **[docs/deployment.md](docs/deployment.md)**.
 
 ---
 
