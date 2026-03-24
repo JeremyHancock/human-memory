@@ -94,10 +94,11 @@ async def bootstrap_prompt():
 
 Use the token provided in your configuration to call the Human Memory API:
 
-- POST {settings.BASE_URL}/memory/store    — store a JSON document at a key
-- POST {settings.BASE_URL}/memory/retrieve — retrieve a document by exact key
-- POST {settings.BASE_URL}/memory/list     — list keys by prefix (metadata only, not values)
-- POST {settings.BASE_URL}/memory/search   — full-text search across your memories (requires memory:search scope)
+- POST {settings.BASE_URL}/memory/briefing  — get a structured summary of what's in memory (start here)
+- POST {settings.BASE_URL}/memory/store     — store a JSON document at a key
+- POST {settings.BASE_URL}/memory/retrieve  — retrieve a document by exact key
+- POST {settings.BASE_URL}/memory/list      — list keys by prefix (metadata only, not values)
+- POST {settings.BASE_URL}/memory/search    — full-text search across your memories (requires memory:search scope)
 
 All requests require Authorization: Bearer <your-token>.
 
@@ -108,7 +109,7 @@ Examples:
 - research/paper-v3/draft
 - workflow/abc123/index   ← manifest pointing to other steps
 
-First move: call POST {settings.BASE_URL}/memory/list with no prefix to see what is already stored.
+First move: call POST {settings.BASE_URL}/memory/briefing to see what is already stored and orient yourself.
 
 If you do not have a token, ask the human to create a Personal Access Token from their Human Memory dashboard at {settings.BASE_URL}/dashboard"""
 

@@ -85,3 +85,31 @@ class SearchResponse(BaseModel):
     results: list[SearchResultEntry]
     query: str
     total_results: int
+
+
+class BriefingPrefixEntry(BaseModel):
+    prefix: str
+    count: int
+
+
+class BriefingRecentKey(BaseModel):
+    key: str
+    revision: int
+    size_bytes: int
+    updated_at: str
+
+
+class BriefingQuota(BaseModel):
+    used_bytes: int
+    max_bytes: int
+    used_documents: int
+    max_documents: int
+
+
+class BriefingResponse(BaseModel):
+    total_documents: int
+    total_bytes: int
+    last_activity: str | None
+    top_prefixes: list[BriefingPrefixEntry]
+    recent_keys: list[BriefingRecentKey]
+    quota: BriefingQuota

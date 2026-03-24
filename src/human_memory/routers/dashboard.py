@@ -38,16 +38,9 @@ async def overview(request: Request, account=Depends(_require_session)):
     pats = token_service.list_pats_for_account(account["id"])
     audit = audit_service.get_audit_log(account["namespace_id"], limit=10)
 
-    # Get top prefixes
-    keys_result = memory_service.list_keys(account["namespace_id"], limit=200)
-    prefixes: dict[str, int] = {}
-    for k in keys_result["keys"]:
-        parts = k["key"].split("/")
-        if len(parts) > 1:
-            prefix = parts[0] + "/"
-            prefixes[prefix] = prefixes.get(prefix, 0) + 1
-
-    top_prefixes = sorted(prefixes.items(), key=lambda x: -x[1])[:5]
+    # Get top prefixes via shared helper
+    prefix_entries = memory_service.get_top_prefixes(account["namespace_id"], max_prefixes=5)
+    top_prefixes = [(p["prefix"], p["count"]) for p in prefix_entries]
 
     return templates.TemplateResponse("dashboard/overview.html", {
         "request": request,
@@ -56,7 +49,7 @@ async def overview(request: Request, account=Depends(_require_session)):
         "pats_count": len(pats),
         "recent_activity": audit["entries"][:5],
         "top_prefixes": top_prefixes,
-        "total_keys": keys_result["total_count"],
+        "total_keys": usage["document_count"],
     })
 
 

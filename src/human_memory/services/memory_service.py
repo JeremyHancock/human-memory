@@ -501,3 +501,98 @@ def search(
         "query": query,
         "total_results": len(results),
     }
+
+
+def get_top_prefixes(namespace_id: str, max_prefixes: int = 20) -> list[dict]:
+    """Get top-level key prefixes with counts. Shared by briefing endpoint and dashboard."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """SELECT
+                   SUBSTR(key, 1, INSTR(key, '/')) AS prefix,
+                   COUNT(*) AS count
+               FROM memory_entries
+               WHERE namespace_id = ? AND INSTR(key, '/') > 0
+               GROUP BY prefix
+               ORDER BY count DESC
+               LIMIT ?""",
+            (namespace_id, max_prefixes),
+        ).fetchall()
+        return [{"prefix": row["prefix"], "count": row["count"]} for row in rows]
+    finally:
+        conn.close()
+
+
+def get_recent_keys(namespace_id: str, limit: int = 10) -> list[dict]:
+    """Get most recently updated keys with metadata. Used by briefing endpoint."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """SELECT key, revision, size_bytes, updated_at
+               FROM memory_entries
+               WHERE namespace_id = ?
+               ORDER BY updated_at DESC
+               LIMIT ?""",
+            (namespace_id, limit),
+        ).fetchall()
+        return [
+            {
+                "key": row["key"],
+                "revision": row["revision"],
+                "size_bytes": row["size_bytes"],
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def get_last_activity(namespace_id: str) -> str | None:
+    """Get the timestamp of the most recent write in a namespace."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT MAX(updated_at) AS last FROM memory_entries WHERE namespace_id = ?",
+            (namespace_id,),
+        ).fetchone()
+        return row["last"] if row and row["last"] else None
+    finally:
+        conn.close()
+
+
+def briefing(
+    namespace_id: str,
+    issuer_id: str = "human-memory",
+    token_jti: str | None = None,
+) -> dict:
+    """Namespace briefing for agent context injection.
+
+    Returns a compact structured summary: counts, quota, top prefixes, recent keys.
+    """
+    usage = namespace_service.get_namespace_usage(namespace_id)
+    top_prefixes = get_top_prefixes(namespace_id)
+    recent_keys = get_recent_keys(namespace_id)
+    last_activity = get_last_activity(namespace_id)
+
+    audit_service.log_operation(
+        issuer_id=issuer_id,
+        operation="briefing",
+        namespace_id=namespace_id,
+        result="success",
+        token_jti=token_jti,
+    )
+
+    return {
+        "total_documents": usage["document_count"],
+        "total_bytes": usage["total_bytes"],
+        "last_activity": last_activity,
+        "top_prefixes": top_prefixes,
+        "recent_keys": recent_keys,
+        "quota": {
+            "used_bytes": usage["total_bytes"],
+            "max_bytes": usage["max_bytes"],
+            "used_documents": usage["document_count"],
+            "max_documents": usage["max_documents"],
+        },
+    }

@@ -368,6 +368,56 @@ class TestQuotaEnforcementHTTP:
         assert r.json()["error"] == "quota_exceeded"
 
 
+class TestBriefingHTTP:
+    """Integration tests for POST /memory/briefing through the full HTTP stack."""
+
+    def test_briefing_empty_namespace(self, authed_client):
+        client, _ = authed_client
+        r = client.post("/memory/briefing")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_documents"] == 0
+        assert data["total_bytes"] == 0
+        assert data["last_activity"] is None
+        assert data["top_prefixes"] == []
+        assert data["recent_keys"] == []
+        assert "quota" in data
+
+    def test_briefing_with_data(self, authed_client):
+        client, _ = authed_client
+        client.post("/memory/store", json={"key": "travel/miami/plan", "value": {"v": 1}})
+        client.post("/memory/store", json={"key": "travel/paris/plan", "value": {"v": 2}})
+        client.post("/memory/store", json={"key": "work/notes", "value": {"v": 3}})
+
+        r = client.post("/memory/briefing")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_documents"] == 3
+        assert data["total_bytes"] > 0
+        assert data["last_activity"] is not None
+        assert len(data["top_prefixes"]) == 2
+        assert len(data["recent_keys"]) == 3
+
+    def test_briefing_requires_list_scope(self, client, test_account):
+        """Briefing requires memory:list scope."""
+        from human_memory.services.token_service import create_pat
+
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="store-only-token",
+            expires_in_days=30,
+        )
+        client.headers["Authorization"] = f"Bearer {token_str}"
+        r = client.post("/memory/briefing")
+        assert r.status_code == 403
+
+    def test_briefing_no_auth(self, client):
+        r = client.post("/memory/briefing")
+        assert r.status_code == 401
+
+
 class TestSearchHTTP:
     """Integration tests for POST /memory/search through the full HTTP stack."""
 

@@ -10,9 +10,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: In progress.** See `docs/phase-1.5-plan.md`. 165 tests passing.
+**Phase 1.5: In progress.** See `docs/phase-1.5-plan.md`. 184 tests passing.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
-- Step 2 (Briefing): Not started
+- **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
 - Step 3 (MCP): Not started
 - Step 4 (Admin/WAL): Not started
 - Step 5 (Observability): Not started
@@ -22,7 +22,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 165 tests
+pytest                                     # all 184 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -176,12 +176,13 @@ tests/
 │   ├── test_token_service.py            # PAT creation, validation, revocation
 │   ├── test_memory_service.py           # Store, retrieve, list, delete at service layer
 │   ├── test_search.py                   # FTS5: content extraction, indexing, search, namespace isolation, audit
+│   ├── test_briefing.py                     # Briefing: prefixes, recency, empty namespace, audit
 │   ├── test_account_service.py          # Accounts, magic links, sessions
 │   ├── test_rate_limiter.py             # Sliding window rate limiter
 │   └── test_email_service.py            # SMTP email service
 └── integration/
     └── test_api.py                      # Full HTTP stack: endpoints, auth, scopes,
-                                         #   namespace isolation, revoked tokens, quotas, search
+                                         #   namespace isolation, revoked tokens, quotas, search, briefing
 ```
 
 Every test gets an isolated SQLite database and fresh RS256 keys via the `isolated_env` autouse fixture.

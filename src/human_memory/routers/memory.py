@@ -114,3 +114,18 @@ async def search(
             status_code=e.status_code,
             content={"error": e.error_code, "detail": e.detail, **e.extra},
         )
+
+
+@router.post("/briefing")
+async def get_briefing(
+    claims: TokenClaims = Depends(require_scope("memory:list")),
+):
+    """Namespace briefing for agent context injection. Returns structured summary."""
+    check_rate_limit(claims.sub, "list")
+
+    result = memory_service.briefing(
+        namespace_id=claims.sub,
+        issuer_id=claims.iss,
+        token_jti=claims.jti,
+    )
+    return result
