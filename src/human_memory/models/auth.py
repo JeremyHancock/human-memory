@@ -64,3 +64,21 @@ class SessionInfo(BaseModel):
     account_id: str
     session_id: str
     expires_at: str
+
+
+class ArtifactClaims(BaseModel):
+    """Validated claims from an AC per-request artifact JWT."""
+
+    iss: str  # "agentcafe"
+    aud: str  # "human-memory"
+    sub: str  # namespace_id (service_account_id)
+    exp: int
+    iat: int
+    jti: str
+    action: str  # store, retrieve, list, search, briefing
+    scopes: list[str]  # ["human-memory:store"]
+    consent_ref: str
+    ac_human_id_hash: str
+    identity_binding: str  # broker_delegated, service_native, email_match
+    request_hash: str
+    standard_version: str  # "1.0"

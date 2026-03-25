@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from human_memory.config import VERSION, settings
 from human_memory.database import get_connection, init_database
 from human_memory.mcp_server import router as mcp_router
-from human_memory.routers import admin, auth, dashboard, memory
+from human_memory.routers import admin, auth, dashboard, integration, memory
 from human_memory.utils.crypto import generate_rsa_keypair
 
 structlog.configure(
@@ -52,6 +52,9 @@ _PATH_TO_OP = {
     "/memory/list": "list",
     "/memory/search": "search",
     "/memory/briefing": "briefing",
+    "/integration/account-check": "integration_check",
+    "/integration/account-create": "integration_create",
+    "/integration/revoke": "integration_revoke",
 }
 
 
@@ -124,6 +127,7 @@ async def lifespan(_app: FastAPI):
         keys=settings.JWT_PRIVATE_KEY_PATH,
         email_configured=bool(settings.SMTP_PASSWORD),
         admin_key_set=bool(settings.ADMIN_API_KEY),
+        ac_integration=bool(settings.AC_SERVICE_KEY),
         base_url=settings.BASE_URL,
     )
 
@@ -175,6 +179,7 @@ app.include_router(memory.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
 app.include_router(admin.router)
+app.include_router(integration.router)
 
 # MCP tool server (JSON-RPC 2.0 at /mcp)
 app.include_router(mcp_router)
