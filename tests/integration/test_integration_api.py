@@ -1,7 +1,6 @@
 """Integration tests for AC integration endpoints (account-check, account-create, revoke)."""
 
 import pytest
-from fastapi.testclient import TestClient
 
 
 AC_SERVICE_KEY = "test-ac-service-key-for-testing"

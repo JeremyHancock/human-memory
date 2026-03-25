@@ -4,7 +4,6 @@ These endpoints are called by AgentCafe during consent flows and revocation.
 Auth is via a static service credential (AC_SERVICE_KEY), not PATs.
 """
 
-import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException

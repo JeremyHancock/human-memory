@@ -8,7 +8,6 @@ import uuid
 import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives import serialization
 
 from human_memory.database import get_connection
 from human_memory.middleware.replay_guard import replay_guard

@@ -5,7 +5,6 @@ import time
 from unittest.mock import patch, MagicMock
 
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives import serialization
 from jwt.algorithms import RSAAlgorithm
 
 from human_memory.services.jwks_service import JWKSFetcher

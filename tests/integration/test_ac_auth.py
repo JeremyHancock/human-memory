@@ -8,7 +8,6 @@ import uuid
 import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi.testclient import TestClient
 
 from human_memory.database import get_connection
 from human_memory.middleware.replay_guard import replay_guard
