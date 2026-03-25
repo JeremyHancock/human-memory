@@ -10,7 +10,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`. 234 tests passing.
+**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`.
+
+**Phase 2: Complete.** AgentCafe integration — dual auth (PAT + AC artifact JWT), integration endpoints, 299 tests passing. See `docs/phase-2-integration-notes.md` for implementation experience.
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -28,7 +30,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 234 tests
+pytest                                     # all 299 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -40,7 +42,7 @@ Push to main auto-deploys (CI runs tests → SSH to droplet → `git pull && doc
 ## Critical Invariants (Never Violate These)
 
 1. **Namespace isolation at the storage layer.** Every SQL query includes `namespace_id` in the WHERE clause. No cross-namespace access is possible. This is the #1 security property.
-2. **Token validated on every request.** No cached auth, no trust-the-caller. The auth middleware calls `validate_token()` on every request.
+2. **Token validated on every request.** No cached auth, no trust-the-caller. The auth middleware validates PATs via `validate_token()` or AC artifacts via `validate_artifact()` on every request.
 3. **Canonical JSON is source of truth.** `size_bytes` and `revision` are computed from `json.dumps(value, separators=(',',':'), sort_keys=True, ensure_ascii=False)`.
 4. **Audit log never contains values.** Only operation metadata (key, size, result, token JTI). This is a privacy invariant.
 5. **PATs displayed once.** The JWT string is returned at creation and never stored. Only metadata (JTI, name, scopes, timestamps) is persisted.
@@ -67,19 +69,24 @@ Pattern: `{category}/{project}/{artifact}` — e.g. `travel/miami-2026/plan`
 ```json
 {"error": "error_code", "detail": "human-readable message", ...extra_fields}
 ```
-Error codes: `invalid_key`, `invalid_json`, `metadata_too_large`, `document_too_large`, `quota_exceeded`, `document_count_exceeded`, `revision_mismatch`, `namespace_frozen`, `scope_insufficient`
+Error codes: `invalid_key`, `invalid_json`, `metadata_too_large`, `document_too_large`, `quota_exceeded`, `document_count_exceeded`, `revision_mismatch`, `namespace_frozen`, `scope_insufficient`, `artifact_invalid`, `artifact_expired`, `artifact_audience_mismatch`, `artifact_issuer_mismatch`, `artifact_subject_unknown`, `artifact_version_unsupported`, `artifact_replay_detected`, `request_hash_mismatch`, `consent_revoked`
 
 ### Scopes
-Currently three: `memory:store`, `memory:retrieve`, `memory:list`. PATs can have any combination. Minimum one.
+Four scopes: `memory:store`, `memory:retrieve`, `memory:list`, `memory:search`. PATs can have any combination. Minimum one.
 
-Phase 1.5 adds `memory:search` (v2 §6.4: search needs its own consent level — discovery ≠ retrieval).
+AC artifact auth maps `human-memory:X` scopes → `memory:X` scopes (e.g. `human-memory:store` → `memory:store`, `human-memory:briefing` → `memory:list`).
 
 ## Architecture (10 lines)
 
 - **Entry point:** `src/human_memory/main.py` — FastAPI app, lifespan (key gen + DB init), landing page, request logging middleware
 - **Config:** `src/human_memory/config.py` — all env vars, pydantic-settings, singleton `settings` object
 - **Database:** `src/human_memory/database.py` — SQLite WAL, synchronous `sqlite3`, `get_connection()` returns new conn each call
-- **Auth middleware:** `src/human_memory/middleware/auth_middleware.py` — Bearer token extraction, `require_scope()` dependency
+- **Auth middleware:** `src/human_memory/middleware/auth_middleware.py` — Dual auth: PAT validation or AC artifact validation, `require_scope()` dependency
+- **Artifact service:** `src/human_memory/services/artifact_service.py` — AC artifact JWT validation (11 MUST checks: signature, iss, aud, exp, iat, version, action, request_hash, consent revocation, subject binding, replay)
+- **JWKS service:** `src/human_memory/services/jwks_service.py` — Fetches and caches AC's public keys for artifact verification
+- **Replay guard:** `src/human_memory/middleware/replay_guard.py` — JTI replay detection, in-memory 60s TTL
+- **Service auth:** `src/human_memory/middleware/service_auth.py` — Static credential auth for AC integration endpoints
+- **Integration router:** `src/human_memory/routers/integration.py` — account-check, account-create, revoke endpoints
 - **Rate limiter:** `src/human_memory/middleware/rate_limiter.py` — in-memory sliding window, per-namespace per-operation
 - **Memory service:** `src/human_memory/services/memory_service.py` — core `store()`, `retrieve()`, `list_keys()`, `delete_key()`. Raises `MemoryOperationError`
 - **Token service:** `src/human_memory/services/token_service.py` — `create_pat()`, `validate_token()`, `revoke_token()`. RS256 JWTs
@@ -87,9 +94,9 @@ Phase 1.5 adds `memory:search` (v2 §6.4: search needs its own consent level —
 - **Namespace service:** `src/human_memory/services/namespace_service.py` — quota enforcement, namespace stats
 - **Audit service:** `src/human_memory/services/audit_service.py` — immutable append-only log
 
-## Database Schema (8 tables + 1 FTS)
+## Database Schema (10 tables + 1 FTS)
 
-`accounts`, `memory_entries`, `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `schema_version`, `memory_fts` (FTS5 virtual table)
+`accounts`, `memory_entries`, `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `schema_version`, `ac_namespace_bindings`, `revoked_consent_refs`, `memory_fts` (FTS5 virtual table)
 
 Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 
@@ -99,12 +106,14 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 |------|-----|
 | `src/human_memory/services/memory_service.py` | Core business logic — store, retrieve, list, delete |
 | `src/human_memory/services/token_service.py` | JWT creation and validation |
-| `src/human_memory/middleware/auth_middleware.py` | Auth hot path — every request goes through this |
-| `src/human_memory/database.py` | Schema DDL, connection management |
+| `src/human_memory/middleware/auth_middleware.py` | Auth hot path — dual auth routing (PAT vs AC artifact) |
+| `src/human_memory/services/artifact_service.py` | AC artifact JWT validation — security-critical |
+| `src/human_memory/database.py` | Schema DDL, connection management, migrations |
 | `src/human_memory/config.py` | All configurable settings |
 | `src/human_memory/routers/memory.py` | HTTP layer for memory endpoints |
+| `src/human_memory/routers/integration.py` | AC integration endpoints (account lifecycle, revocation) |
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
-| `docs/phase-1.5-plan.md` | Next phase plan (5 steps, audited against design docs) |
+| `docs/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
 
 ## Files to Skip
 
@@ -150,7 +159,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 
 | Decision | What it means for HM standalone |
 |----------|---------------------------------|
-| All Round 9 decisions | Relate to AC broker integration (Passport Presentation Contract). PAUSED — waiting on AC's Service Integration Standard. Do not pre-build. |
+| All Round 9 decisions | Relate to AC broker integration (Passport Presentation Contract). Implemented in Phase 2 per AC's Service Integration Standard (Artifacts 0, 1, 2). |
 | Critical realization | The Passport Contract is an AC document, not an HM document. AC defines integration; HM implements AC's standard. |
 
 ### From strategic-direction.md
@@ -164,16 +173,14 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 
 ## What's Deferred (Don't Build This)
 
-- Issuer registration / multi-issuer auth (Phase 2 — AC defines this)
-- AgentCafe / broker integration (Phase 2)
 - Agent-facing delete endpoint (Phase 3)
-- Per-request broker signatures (Phase 2)
-- Account linking / namespace merging (Phase 2)
-- Namespace migration / wipe (Phase 2)
-- WAL archiving to S3 (post Phase 1.5)
+- Account linking / namespace merging (Phase 3)
+- Namespace migration / wipe (Phase 3)
+- Second broker integration (Phase 3)
+- WAL archiving to S3 (operational hardening)
 - PostgreSQL migration (Phase 4)
-- Prefix scoping in tokens (Phase 2 — PATs get full namespace access)
-- FTS5 external-content migration (Phase 2 — current standalone table works but duplicates data; migrate to `content=memory_entries` with triggers)
+- Prefix scoping in tokens (PATs get full namespace access; narrow scoping for untrusted agents)
+- FTS5 external-content migration (current standalone table works but duplicates data; migrate to `content=memory_entries` with triggers)
 
 ## Test Structure
 
@@ -185,18 +192,25 @@ tests/
 │   ├── test_token_service.py            # PAT creation, validation, revocation
 │   ├── test_memory_service.py           # Store, retrieve, list, delete at service layer
 │   ├── test_search.py                   # FTS5: content extraction, indexing, search, namespace isolation, audit
-│   ├── test_briefing.py                     # Briefing: prefixes, recency, empty namespace, audit
+│   ├── test_briefing.py                 # Briefing: prefixes, recency, empty namespace, audit
 │   ├── test_account_service.py          # Accounts, magic links, sessions
 │   ├── test_rate_limiter.py             # Sliding window rate limiter
 │   ├── test_email_service.py            # SMTP email service, retry logic
 │   ├── test_startup_validation.py       # Startup checks (SECRET_KEY, ADMIN_API_KEY)
-│   └── test_admin.py                    # Admin auth, backup, freeze/thaw
+│   ├── test_admin.py                    # Admin auth, backup, freeze/thaw
+│   ├── test_artifact_service.py         # AC artifact JWT validation (19 tests, one per MUST check)
+│   ├── test_jwks_service.py             # JWKS fetcher: cache, cooldown, error handling
+│   ├── test_replay_guard.py             # JTI replay guard: thread safety, expiry, prune
+│   ├── test_schema_migration.py         # Schema v2 migration: AC tables
+│   └── test_schema_version.py           # Schema versioning system
 └── integration/
     ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes,
-    │                                        #   namespace isolation, revoked tokens, quotas, search, briefing
+    │                                    #   namespace isolation, revoked tokens, quotas, search, briefing
     ├── test_mcp.py                      # MCP: JSON-RPC protocol, tools/list, tools/call,
     │                                    #   auth enforcement, scope checking, discovery
-    └── test_admin_api.py                # Admin endpoints, health counters, version
+    ├── test_admin_api.py                # Admin endpoints, health counters, version
+    ├── test_integration_api.py          # AC integration endpoints: account lifecycle, revocation, service auth
+    └── test_ac_auth.py                  # AC artifact auth end-to-end: all memory ops, namespace isolation
 ```
 
 Every test gets an isolated SQLite database and fresh RS256 keys via the `isolated_env` autouse fixture.
