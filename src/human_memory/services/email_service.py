@@ -79,6 +79,7 @@ async def send_magic_link_email(to_email: str, magic_link: str) -> bool:
                 username=settings.SMTP_USERNAME,
                 password=settings.SMTP_PASSWORD,
                 use_tls=settings.SMTP_USE_TLS,
+                start_tls=settings.SMTP_START_TLS,
             )
             log.info("magic_link_email_sent", to=to_email, attempt=attempt)
             return True

@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     SMTP_USERNAME: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "noreply@humanmemory.dev"
-    SMTP_USE_TLS: bool = True
+    SMTP_USE_TLS: bool = False
+    SMTP_START_TLS: bool = True
 
     # Magic link
     MAGIC_LINK_EXPIRY: int = 900  # 15 minutes
