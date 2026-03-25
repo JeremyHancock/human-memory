@@ -133,27 +133,36 @@ async def account_create(request: AccountCreateRequest):
     account = account_service.create_account(synthetic_email)
     namespace_id = account["namespace_id"]
 
-    # Create the AC binding
+    # Create the AC binding (INSERT OR IGNORE handles concurrent requests for same hash)
     conn = get_connection()
     try:
         conn.execute(
-            "INSERT INTO ac_namespace_bindings (ac_human_id_hash, namespace_id) VALUES (?, ?)",
+            "INSERT OR IGNORE INTO ac_namespace_bindings (ac_human_id_hash, namespace_id) VALUES (?, ?)",
             (request.ac_human_id_hash, namespace_id),
         )
         conn.commit()
+        # Read back to get the winner's namespace_id (may differ if we lost the race)
+        row = conn.execute(
+            "SELECT namespace_id FROM ac_namespace_bindings WHERE ac_human_id_hash = ?",
+            (request.ac_human_id_hash,),
+        ).fetchone()
     finally:
         conn.close()
 
-    audit_service.log_operation(
-        issuer_id="agentcafe",
-        operation="account_create",
-        namespace_id=namespace_id,
-        result="success",
-    )
+    bound_namespace = row["namespace_id"]
+    created = bound_namespace == namespace_id
+
+    if created:
+        audit_service.log_operation(
+            issuer_id="agentcafe",
+            operation="account_create",
+            namespace_id=bound_namespace,
+            result="success",
+        )
 
     return AccountCreateResponse(
-        service_account_id=namespace_id,
-        created=True,
+        service_account_id=bound_namespace,
+        created=created,
     )
 
 
