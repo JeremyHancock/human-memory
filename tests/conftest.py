@@ -39,6 +39,12 @@ def isolated_env(tmp_path, monkeypatch):
     import human_memory.main as main_mod
     monkeypatch.setattr(main_mod, "settings", new_settings)
 
+    import human_memory.middleware.auth_middleware as auth_mw_mod
+    monkeypatch.setattr(auth_mw_mod, "settings", new_settings)
+
+    import human_memory.middleware.service_auth as sa_mod
+    monkeypatch.setattr(sa_mod, "settings", new_settings)
+
     # Generate keys and init DB
     from human_memory.utils.crypto import generate_rsa_keypair
     from human_memory.database import init_database

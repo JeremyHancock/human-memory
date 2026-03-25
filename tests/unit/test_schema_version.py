@@ -8,13 +8,13 @@ import pytest
 class TestSchemaVersion:
     """Test the schema_version table and migration runner."""
 
-    def test_fresh_db_gets_version_1(self):
-        """A freshly initialized database should have schema version 1."""
+    def test_fresh_db_gets_latest_version(self):
+        """A freshly initialized database should have the latest schema version."""
         from human_memory.database import get_connection
         conn = get_connection()
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            assert row[0] == 1
+            assert row[0] == 2  # baseline 1 + migration v2
         finally:
             conn.close()
 
@@ -33,13 +33,13 @@ class TestSchemaVersion:
             conn.close()
 
     def test_reinit_is_idempotent(self):
-        """Calling init_database() again doesn't duplicate the version row."""
+        """Calling init_database() again doesn't duplicate version rows."""
         from human_memory.database import init_database, get_connection
         init_database()  # Second call
         conn = get_connection()
         try:
             rows = conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()
-            assert rows[0] == 1
+            assert rows[0] == 2  # baseline 1 + migration v2
         finally:
             conn.close()
 
@@ -49,26 +49,28 @@ class TestSchemaVersion:
 
         call_log = []
 
-        def fake_migrate_v2(conn):
-            call_log.append(2)
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS _test_v2 (id INTEGER PRIMARY KEY)"
-            )
-
         def fake_migrate_v3(conn):
             call_log.append(3)
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS _test_v3 (id INTEGER PRIMARY KEY)"
             )
 
+        def fake_migrate_v4(conn):
+            call_log.append(4)
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS _test_v4 (id INTEGER PRIMARY KEY)"
+            )
+
+        # DB is already at v2 from real migration. Add v3 and v4.
         monkeypatch.setattr(db_module, "MIGRATIONS", [
-            (2, "Test migration v2", fake_migrate_v2),
+            *db_module.MIGRATIONS,  # keep real v2 migration
             (3, "Test migration v3", fake_migrate_v3),
+            (4, "Test migration v4", fake_migrate_v4),
         ])
 
         db_path = db_module.get_database_path()
         db_module._run_migrations(db_path)
-        assert call_log == [2, 3]
+        assert call_log == [3, 4]
 
         # Verify versions were recorded
         conn = db_module.get_connection()
@@ -77,15 +79,15 @@ class TestSchemaVersion:
                 "SELECT version FROM schema_version ORDER BY version"
             ).fetchall()
             versions = [r[0] for r in rows]
-            assert versions == [1, 2, 3]
+            assert versions == [1, 2, 3, 4]
 
             # Verify tables were created
             tables = conn.execute(
                 "SELECT name FROM sqlite_master WHERE name LIKE '_test_v%'"
             ).fetchall()
             table_names = {t[0] for t in tables}
-            assert "_test_v2" in table_names
             assert "_test_v3" in table_names
+            assert "_test_v4" in table_names
         finally:
             conn.close()
 
@@ -99,19 +101,21 @@ class TestSchemaVersion:
             )
             raise RuntimeError("Simulated migration failure")
 
+        # DB is already at v2. Add a failing v3 migration.
         monkeypatch.setattr(db_module, "MIGRATIONS", [
-            (2, "Failing migration", failing_migrate),
+            *db_module.MIGRATIONS,  # keep real v2 migration
+            (3, "Failing migration", failing_migrate),
         ])
 
         db_path = db_module.get_database_path()
         with pytest.raises(RuntimeError, match="Simulated migration failure"):
             db_module._run_migrations(db_path)
 
-        # Version should still be 1
+        # Version should still be 2 (v3 rolled back)
         conn = db_module.get_connection()
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            assert row[0] == 1
+            assert row[0] == 2
 
             # Table from failed migration should not exist (rolled back)
             tables = conn.execute(
@@ -138,8 +142,8 @@ class TestSchemaVersion:
         db_module._run_migrations(db_path)
         assert call_log == []
 
-    def test_pre_versioning_db_gets_baseline(self, tmp_path, monkeypatch):
-        """A DB with tables but no schema_version gets version 1 on init."""
+    def test_pre_versioning_db_gets_baseline_then_migrates(self, tmp_path, monkeypatch):
+        """A DB with tables but no schema_version gets baseline + all migrations."""
         from pathlib import Path
         import human_memory.database as db_module
 
@@ -153,12 +157,12 @@ class TestSchemaVersion:
         # Point database module at this DB
         monkeypatch.setattr(db_module, "get_database_path", lambda: Path(str(db_path)))
 
-        # init_database should add schema_version and seed v1
+        # init_database should add schema_version, seed v1, then run v2 migration
         db_module.init_database()
 
         conn = sqlite3.connect(str(db_path))
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            assert row[0] == 1
+            assert row[0] == 2  # baseline 1 + migration v2
         finally:
             conn.close()

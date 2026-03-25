@@ -97,9 +97,30 @@ BASELINE_VERSION = 1
 # Migration registry: list of (version, description, callable).
 # Each callable receives a sqlite3.Connection and runs within a transaction.
 # Add new migrations here as the schema evolves.
+
+
+def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
+    """Add AC integration tables: namespace bindings and consent ref revocation."""
+    conn.execute("""
+        CREATE TABLE ac_namespace_bindings (
+            ac_human_id_hash TEXT PRIMARY KEY,
+            namespace_id TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX idx_acbind_namespace ON ac_namespace_bindings(namespace_id)"
+    )
+    conn.execute("""
+        CREATE TABLE revoked_consent_refs (
+            consent_ref TEXT PRIMARY KEY,
+            revoked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        )
+    """)
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
-    # Example for future use:
-    # (2, "Add issuer registration table", migrate_v1_to_v2),
+    (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
 ]
 
 
