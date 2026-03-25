@@ -120,7 +120,7 @@ async def lifespan(_app: FastAPI):
         version=VERSION,
         database=settings.DATABASE_PATH,
         keys=settings.JWT_PRIVATE_KEY_PATH,
-        smtp_configured=bool(settings.SMTP_USERNAME),
+        email_configured=bool(settings.SMTP_PASSWORD),
         admin_key_set=bool(settings.ADMIN_API_KEY),
         base_url=settings.BASE_URL,
     )

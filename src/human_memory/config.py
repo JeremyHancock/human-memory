@@ -21,14 +21,9 @@ class Settings(BaseSettings):
     JWT_PRIVATE_KEY_PATH: str = "data/keys/private.pem"
     JWT_PUBLIC_KEY_PATH: str = "data/keys/public.pem"
 
-    # SMTP
-    SMTP_HOST: str = "localhost"
-    SMTP_PORT: int = 587
-    SMTP_USERNAME: str = ""
+    # Email (Resend HTTP API — SMTP_PASSWORD holds the API key)
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "noreply@humanmemory.dev"
-    SMTP_USE_TLS: bool = False
-    SMTP_START_TLS: bool = True
 
     # Magic link
     MAGIC_LINK_EXPIRY: int = 900  # 15 minutes
