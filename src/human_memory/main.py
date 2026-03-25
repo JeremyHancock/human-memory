@@ -11,7 +11,9 @@ from datetime import datetime, timezone
 
 import structlog
 from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
 from human_memory.config import VERSION, settings
 from human_memory.database import get_connection, init_database
@@ -159,6 +161,14 @@ app = FastAPI(
 
 # Mount static files
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+_templates = Jinja2Templates(directory="templates")
+
+
+@app.get("/", response_class=HTMLResponse)
+async def landing_page(request: Request):
+    """Public landing page."""
+    return _templates.TemplateResponse(request, "landing.html")
 
 # Include routers
 app.include_router(memory.router)

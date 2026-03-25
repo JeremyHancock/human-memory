@@ -1,8 +1,10 @@
 # Human Memory
 
-Human-owned persistent state for AI agents. Durable, structured, cross-session memory under explicit human control.
+**Memory for AI. Owned by humans.**
 
-**Status:** Phase 1.5 complete — standalone service with PAT auth, FTS5 search, MCP tool server, admin/backup endpoints, schema versioning, and production deployment guide.
+Human Memory is a standalone API service that gives AI agents persistent, structured, cross-session storage — owned and controlled by the human, not the agent. Agents store and retrieve JSON documents; humans see everything, control access via scoped tokens, and can delete anything.
+
+**Live at:** [memory.agentcafe.io](https://memory.agentcafe.io)
 
 ---
 
@@ -11,16 +13,14 @@ Human-owned persistent state for AI agents. Durable, structured, cross-session m
 ### Local Development
 
 ```bash
-# Clone and install
-git clone <repo-url> && cd human-memory
+git clone https://github.com/JeremyHancock/human-memory.git && cd human-memory
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-# Run (RS256 keys and database auto-created on first start)
 uvicorn human_memory.main:app --reload
 ```
 
-The service starts at `http://localhost:8000`. No SMTP is needed for development — magic link tokens are returned directly in the login response (`_dev_link`).
+The service starts at `http://localhost:8000`. No email setup needed for development — magic link tokens are returned directly in the login response (`_dev_link`).
 
 ### Docker
 
@@ -93,10 +93,12 @@ All memory endpoints require `Authorization: Bearer <PAT>`. Tokens are scoped to
 FastAPI (ASGI)
 ├── Auth middleware ─── RS256 JWT validation, scope enforcement
 ├── Rate limiter ────── Per-namespace sliding window
-├── Memory router ──── store / retrieve / list
+├── Memory router ──── store / retrieve / list / search / briefing
 ├── Auth router ────── Magic link login, PAT CRUD
 ├── Dashboard router ── Server-rendered Jinja2 (overview, browse, tokens, audit)
-└── SQLite WAL ──────── Namespace-isolated storage, audit log
+├── MCP server ──────── JSON-RPC 2.0, 5 tools
+├── Admin router ────── Backup, freeze/thaw, namespace status
+└── SQLite WAL ──────── Namespace-isolated storage, audit log, FTS5
 ```
 
 ### Key Design Decisions
@@ -127,14 +129,16 @@ human-memory/
 ├── src/human_memory/
 │   ├── main.py                 # FastAPI app, lifespan, middleware
 │   ├── config.py               # pydantic-settings, env vars
-│   ├── database.py             # SQLite WAL setup, schema
+│   ├── database.py             # SQLite WAL setup, schema, migrations
+│   ├── mcp_server.py           # MCP JSON-RPC 2.0 tool server
 │   ├── models/                 # Pydantic request/response models
-│   ├── routers/                # memory, auth, dashboard
+│   ├── routers/                # memory, auth, dashboard, admin
 │   ├── services/               # memory, token, account, namespace, audit, email
 │   ├── middleware/              # auth (Bearer JWT), rate limiter
 │   └── utils/                  # json_canon, crypto
-├── templates/                  # Jinja2 dashboard templates
+├── templates/                  # Jinja2 templates (landing, dashboard, auth)
 ├── static/                     # CSS
+├── scripts/                    # live-test.sh (end-to-end API test)
 ├── tests/
 │   ├── conftest.py             # Shared fixtures (isolated DB, keys, test client)
 │   ├── unit/                   # Service and utility tests
@@ -142,10 +146,10 @@ human-memory/
 ├── docs/
 │   ├── design/                 # Core design docs (v2 is the spec)
 │   ├── reviews/                # Multi-AI adversarial reviews (rounds 7–9)
-│   ├── implementation-plan.md  # Phase 1 build plan
-│   └── phase-1.5-plan.md      # Next phase plan
+│   └── deployment.md           # Production deployment guide
 ├── pyproject.toml
 ├── Dockerfile
+├── docker-compose.yml
 └── .env.example
 ```
 
@@ -154,20 +158,12 @@ human-memory/
 ## Testing
 
 ```bash
-# All tests
-pytest
-
-# Unit tests only
-pytest tests/unit/
-
-# Integration tests only
-pytest tests/integration/
-
-# Verbose with short tracebacks
-pytest -v --tb=short
+pytest                   # all 234 tests
+pytest tests/unit/       # unit tests only
+pytest tests/integration/ # integration tests only
 ```
 
-**225 tests** covering JSON canonicalization, token lifecycle, memory operations, account management, rate limiting, email service, namespace isolation, quota enforcement, auth flows, admin endpoints, schema versioning, and the full HTTP API.
+**234 tests** covering JSON canonicalization, token lifecycle, memory operations, account management, rate limiting, email service, namespace isolation, quota enforcement, auth flows, admin endpoints, schema versioning, MCP protocol, and the full HTTP API.
 
 ---
 
@@ -183,7 +179,8 @@ Key variables:
 | `ADMIN_API_KEY` | — | Admin endpoint auth (backup, freeze). Required in production. |
 | `DATABASE_PATH` | `data/human_memory.db` | SQLite database location |
 | `BASE_URL` | `http://localhost:8000` | Public URL (used in magic links, bootstrap) |
-| `SMTP_HOST` / `SMTP_USERNAME` / `SMTP_PASSWORD` | — | SMTP for magic links (optional in dev) |
+| `SMTP_PASSWORD` | — | Resend API key for magic link emails (optional in dev) |
+| `SMTP_FROM_EMAIL` | `noreply@humanmemory.dev` | From address for magic link emails |
 | `BACKUP_PATH` | `data/backups` | Directory for database backups |
 | `LOG_LEVEL` | `info` | Logging level |
 | `LOG_FORMAT` | `json` | `json` or `console` |
@@ -200,12 +197,22 @@ For production deployment (Docker Compose, TLS, backups, upgrades), see **[docs/
 |-----------|--------|
 | Language | Python 3.12 |
 | Framework | FastAPI |
-| Database | SQLite (WAL mode) |
+| Database | SQLite (WAL mode, FTS5) |
 | Auth | RS256 JWTs (PyJWT + cryptography) |
 | Sessions | Magic link + signed cookies (itsdangerous) |
+| Email | Resend HTTP API |
 | Dashboard | Jinja2 server-rendered |
+| MCP | JSON-RPC 2.0 manual dispatch |
 | Logging | structlog (JSON to stdout) |
-| Deployment | Docker (single container) |
+| Deployment | Docker Compose + Caddy (TLS) |
+
+---
+
+## Status
+
+- **Phase 1:** Complete — standalone PAT auth
+- **Phase 1.5:** Complete — search, briefing, MCP, admin/backup, schema versioning, deployment, observability (234 tests)
+- **Phase 2:** Pending — AgentCafe broker integration (blocked on Passport Contract spec from AC)
 
 ---
 
@@ -218,33 +225,18 @@ The design went through multiple rounds of multi-AI adversarial review before im
 | File | Description | Status |
 |------|-------------|--------|
 | `strategic-direction.md` | Build order, resolved open questions, anchor store strategy | **Start here** |
-| `human-memory-service-design-v2.md` | Foundational design doc — §6 (API), §8 (Storage), §9 (Keys) are the implementation spec | **Build from this** |
+| `human-memory-service-design-v2.md` | Foundational design doc — sections 6 (API), 8 (Storage), 9 (Keys) are the spec | **Build from this** |
 
 ### `docs/reviews/round9/` — Passport Presentation Contract
 
 | File | Description |
 |------|-------------|
-| `round9-d1-revision.md` | Jeremy's revised D1 proposal (passport presentation framing) |
-| `round9-d1-synthesis.md` | **Final synthesis — all 6 questions resolved unanimously** |
-| `grok-round9-d1.md` / `chatgpt-round9-d1.md` / `cascade-round9-d1.md` | Individual reviews |
+| `round9-d1-revision.md` | Revised D1 proposal (passport presentation framing) |
+| `round9-d1-synthesis.md` | Final synthesis — all 6 questions resolved unanimously |
 
 ### `docs/reviews/round8/` — Decision-Forcing Round 8
 
 | File | Description |
 |------|-------------|
 | `round8-decision-prompt.md` | Decision-forcing prompt (6 Tier-1 decisions) |
-| `round8-synthesis.md` | **Final synthesis — all 6 decisions accepted unanimously** |
-| `grok-round8-decisions.md` / `chatgpt-round8-decisions.md` / `cascade-round8-decisions.md` | Individual positions |
-
-### `docs/reviews/round7/` — Adversarial Review
-
-| File | Description |
-|------|-------------|
-| `adversarial-review-brief.md` | Review brief sent to all AIs |
-| Individual reviews | Grok, ChatGPT, Cascade, Claude |
-
-### `docs/early-proposals/` — Pre-Adversarial Designs
-
-| File | Description |
-|------|-------------|
-| `chatgpt-agent-memory-design.md` / `claude-agent-memory-design.md` / `grok-agent-memory-design.md` | Original design inputs |
+| `round8-synthesis.md` | Final synthesis — all 6 decisions accepted unanimously |

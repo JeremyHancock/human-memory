@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Human Memory — Memory for AI, owned by humans</title>
+    <meta name="description" content="Give your agents persistent, cross-session memory. Inspect, scope, revoke, and delete what they store. You own the data.">
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .landing { max-width: 640px; margin: 0 auto; padding: 4rem 1.5rem; }
+
+        .landing-header { margin-bottom: 3.5rem; }
+        .landing-header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            line-height: 1.2;
+            margin-bottom: 1rem;
+        }
+        .landing-header p {
+            font-size: 1.05rem;
+            color: var(--text-muted);
+            line-height: 1.7;
+        }
+
+        .landing-section { margin-bottom: 2.5rem; }
+        .landing-section h2 {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 1rem;
+        }
+
+        .proof-points { list-style: none; }
+        .proof-points li {
+            padding: 0.6rem 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.95rem;
+            display: flex;
+            gap: 0.75rem;
+            align-items: baseline;
+        }
+        .proof-points li:last-child { border-bottom: none; }
+        .proof-points .label {
+            color: var(--accent);
+            font-weight: 600;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+        }
+
+        .landing-cta {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .landing-cta .btn { padding: 0.65rem 1.5rem; font-size: 0.95rem; }
+        .landing-cta .link-muted {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+        .landing-cta .link-muted:hover { color: var(--text); }
+
+        .landing-footer {
+            margin-top: 4rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+            color: var(--text-muted);
+            font-size: 0.8rem;
+        }
+
+        .how-it-works ol {
+            list-style: none;
+            counter-reset: steps;
+        }
+        .how-it-works li {
+            counter-increment: steps;
+            padding: 0.5rem 0;
+            font-size: 0.925rem;
+            color: var(--text);
+        }
+        .how-it-works li::before {
+            content: counter(steps) ".";
+            color: var(--text-muted);
+            font-weight: 600;
+            margin-right: 0.6rem;
+            font-size: 0.85rem;
+        }
+
+        .landing-nav {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.75rem 1.5rem;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+        .landing-nav .nav-brand a {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--text);
+            letter-spacing: -0.02em;
+        }
+        .landing-nav .nav-links {
+            display: flex;
+            gap: 1.25rem;
+            align-items: center;
+        }
+        .landing-nav .nav-links a {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+        .landing-nav .nav-links a:hover { color: var(--text); }
+    </style>
+</head>
+<body>
+    <nav class="landing-nav">
+        <div class="nav-brand"><a href="/">Human Memory</a></div>
+        <div class="nav-links">
+            <a href="https://github.com/JeremyHancock/human-memory">GitHub</a>
+            <a href="/auth/login" class="btn btn-primary btn-sm">Sign in</a>
+        </div>
+    </nav>
+
+    <div class="landing">
+        <div class="landing-header">
+            <h1>AI that remembers, under your control</h1>
+            <p>Human Memory gives your agents durable cross-session memory with human-owned accounts, direct token access, and clear controls to inspect, scope, revoke, and delete what is stored.</p>
+        </div>
+
+        <div class="landing-section">
+            <h2>What you get</h2>
+            <ul class="proof-points">
+                <li>
+                    <span class="label">Persistent</span>
+                    <span>Agents carry context across sessions. No more starting from scratch.</span>
+                </li>
+                <li>
+                    <span class="label">Inspectable</span>
+                    <span>Browse every document your agents store through a human dashboard.</span>
+                </li>
+                <li>
+                    <span class="label">Scoped</span>
+                    <span>Issue tokens with specific permissions. Read-only, write-only, or full access.</span>
+                </li>
+                <li>
+                    <span class="label">Searchable</span>
+                    <span>Full-text search across all stored memories. Find anything, instantly.</span>
+                </li>
+                <li>
+                    <span class="label">Portable</span>
+                    <span>Works with any agent on any platform. Standard REST API and MCP server.</span>
+                </li>
+                <li>
+                    <span class="label">Deletable</span>
+                    <span>You can remove any memory at any time. Delete is human-only by design.</span>
+                </li>
+            </ul>
+        </div>
+
+        <div class="landing-section how-it-works">
+            <h2>How it works</h2>
+            <ol>
+                <li>Sign in with your email. No password needed.</li>
+                <li>Create a personal access token with the scopes you want.</li>
+                <li>Give the token to your agent. It stores and retrieves JSON documents.</li>
+                <li>See everything in your dashboard. Search, browse, audit, delete.</li>
+            </ol>
+        </div>
+
+        <div class="landing-section">
+            <div class="landing-cta">
+                <a href="/auth/login" class="btn btn-primary">Get started</a>
+                <a href="/bootstrap" class="link-muted">View bootstrap prompt</a>
+                <a href="https://github.com/JeremyHancock/human-memory" class="link-muted">Source on GitHub</a>
+            </div>
+        </div>
+
+        <div class="landing-footer">
+            <p>Human Memory — human-owned memory for AI</p>
+        </div>
+    </div>
+</body>
+</html>
