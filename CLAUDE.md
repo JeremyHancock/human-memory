@@ -10,9 +10,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`. 233 tests passing.
+**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`. 234 tests passing.
 
-**Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS, CI green. SMTP not yet configured (dev mode: magic links returned in API response).
+**Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
 - **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
 - **Step 3 (MCP): Complete.** `POST /mcp` JSON-RPC 2.0 endpoint, `GET /.well-known/mcp.json` discovery. Manual dispatch (SDK transport has mounting bug). 5 tools: store, retrieve, list, search, briefing. Scope enforcement per tool.
@@ -28,12 +28,14 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 233 tests
+pytest                                     # all 234 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
 
-No SMTP needed in dev — magic link tokens returned in the JSON response (`_dev_link` field).
+No email config needed in dev — magic link tokens returned in the JSON response (`_dev_link` field).
+
+Push to main auto-deploys (CI runs tests → SSH to droplet → `git pull && docker compose up -d --build`).
 
 ## Critical Invariants (Never Violate These)
 
@@ -74,7 +76,7 @@ Phase 1.5 adds `memory:search` (v2 §6.4: search needs its own consent level —
 
 ## Architecture (10 lines)
 
-- **Entry point:** `src/human_memory/main.py` — FastAPI app, lifespan (key gen + DB init), request logging middleware
+- **Entry point:** `src/human_memory/main.py` — FastAPI app, lifespan (key gen + DB init), landing page, request logging middleware
 - **Config:** `src/human_memory/config.py` — all env vars, pydantic-settings, singleton `settings` object
 - **Database:** `src/human_memory/database.py` — SQLite WAL, synchronous `sqlite3`, `get_connection()` returns new conn each call
 - **Auth middleware:** `src/human_memory/middleware/auth_middleware.py` — Bearer token extraction, `require_scope()` dependency
@@ -198,3 +200,5 @@ tests/
 ```
 
 Every test gets an isolated SQLite database and fresh RS256 keys via the `isolated_env` autouse fixture.
+
+Live end-to-end test: `scripts/live-test.sh` — 20 checks against the deployed instance (requires email for magic link).
