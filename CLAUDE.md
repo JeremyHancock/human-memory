@@ -12,7 +12,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`.
 
-**Phase 2: Complete.** AgentCafe integration — dual auth (PAT + AC artifact JWT), integration endpoints, 299 tests passing. See `docs/phase-2-integration-notes.md` for implementation experience.
+**Phase 2: Complete.** AgentCafe integration — dual auth (PAT + AC artifact JWT), integration endpoints. See `docs/phase-2-integration-notes.md` for implementation experience.
+
+**PAT Prefix Scoping: Complete.** Tokens can carry optional `prefixes` array restricting access to specific key prefixes. store/retrieve reject with 403; list/search/briefing silently filter. Schema v3 migration. 329 tests passing.
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -30,7 +32,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 299 tests
+pytest                                     # all 329 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -69,7 +71,7 @@ Pattern: `{category}/{project}/{artifact}` — e.g. `travel/miami-2026/plan`
 ```json
 {"error": "error_code", "detail": "human-readable message", ...extra_fields}
 ```
-Error codes: `invalid_key`, `invalid_json`, `metadata_too_large`, `document_too_large`, `quota_exceeded`, `document_count_exceeded`, `revision_mismatch`, `namespace_frozen`, `scope_insufficient`, `artifact_invalid`, `artifact_expired`, `artifact_audience_mismatch`, `artifact_issuer_mismatch`, `artifact_subject_unknown`, `artifact_version_unsupported`, `artifact_replay_detected`, `request_hash_mismatch`, `consent_revoked`
+Error codes: `invalid_key`, `invalid_json`, `metadata_too_large`, `document_too_large`, `quota_exceeded`, `document_count_exceeded`, `revision_mismatch`, `namespace_frozen`, `scope_insufficient`, `prefix_not_allowed`, `artifact_invalid`, `artifact_expired`, `artifact_audience_mismatch`, `artifact_issuer_mismatch`, `artifact_subject_unknown`, `artifact_version_unsupported`, `artifact_replay_detected`, `request_hash_mismatch`, `consent_revoked`
 
 ### Scopes
 Four scopes: `memory:store`, `memory:retrieve`, `memory:list`, `memory:search`. PATs can have any combination. Minimum one.
@@ -151,7 +153,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 
 | Decision | What it means for HM standalone |
 |----------|---------------------------------|
-| D5: Prefix scoping | Tokens can carry `prefixes` array. `list` silently filters to authorized prefixes. Search must also filter. PATs currently don't use this — it's a Phase 2 broker concern, but search must be forward-compatible. |
+| D5: Prefix scoping | **Implemented.** PATs carry optional `prefixes` array. store/retrieve reject (403); list/search/briefing silently filter. Schema v3. Dashboard UI supports prefix input. |
 | D6: Email as Phase 1 anchor | `namespace_id` derived from email. Phase 2 introduces internal UUID. |
 | G6: Rate limiting | 60 stores/min, 120 retrieves/min, 120 lists/min per namespace. Already implemented. |
 
@@ -179,18 +181,18 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 - Second broker integration (Phase 3)
 - WAL archiving to S3 (operational hardening)
 - PostgreSQL migration (Phase 4)
-- Prefix scoping in tokens (PATs get full namespace access; narrow scoping for untrusted agents)
+- ~~Prefix scoping in tokens~~ **Done** — PATs support optional `prefixes` array (schema v3)
 - FTS5 external-content migration (current standalone table works but duplicates data; migrate to `content=memory_entries` with triggers)
 
 ## Test Structure
 
 ```
 tests/
-├── conftest.py                          # Shared: isolated_env, test_account, test_pat, client, authed_client
+├── conftest.py                          # Shared: isolated_env, test_account, test_pat, prefix_scoped_pat, client, authed_client
 ├── unit/
 │   ├── test_json_canon.py               # Canonicalization, key validation, metadata validation
-│   ├── test_token_service.py            # PAT creation, validation, revocation
-│   ├── test_memory_service.py           # Store, retrieve, list, delete at service layer
+│   ├── test_token_service.py            # PAT creation, validation, revocation, prefix scoping
+│   ├── test_memory_service.py           # Store, retrieve, list, delete, prefix enforcement at service layer
 │   ├── test_search.py                   # FTS5: content extraction, indexing, search, namespace isolation, audit
 │   ├── test_briefing.py                 # Briefing: prefixes, recency, empty namespace, audit
 │   ├── test_account_service.py          # Accounts, magic links, sessions
@@ -201,10 +203,10 @@ tests/
 │   ├── test_artifact_service.py         # AC artifact JWT validation (19 tests, one per MUST check)
 │   ├── test_jwks_service.py             # JWKS fetcher: cache, cooldown, error handling
 │   ├── test_replay_guard.py             # JTI replay guard: thread safety, expiry, prune
-│   ├── test_schema_migration.py         # Schema v2 migration: AC tables
+│   ├── test_schema_migration.py         # Schema v2→v3 migration: AC tables + prefix scoping
 │   └── test_schema_version.py           # Schema versioning system
 └── integration/
-    ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes,
+    ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes, prefix scoping,
     │                                    #   namespace isolation, revoked tokens, quotas, search, briefing
     ├── test_mcp.py                      # MCP: JSON-RPC protocol, tools/list, tools/call,
     │                                    #   auth enforcement, scope checking, discovery

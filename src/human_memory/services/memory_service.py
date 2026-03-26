@@ -28,6 +28,36 @@ class MemoryOperationError(Exception):
         super().__init__(detail)
 
 
+def _check_prefix_access(key: str, allowed_prefixes: list[str] | None) -> None:
+    """Raise MemoryOperationError if key is outside allowed prefixes."""
+    if allowed_prefixes is None:
+        return
+    if any(key.startswith(p) for p in allowed_prefixes):
+        return
+    raise MemoryOperationError(
+        "prefix_not_allowed",
+        f"Token prefix scope does not allow access to key '{key}'",
+        status_code=403,
+        extra={"allowed_prefixes": allowed_prefixes},
+    )
+
+
+def _build_prefix_filter_sql(
+    allowed_prefixes: list[str] | None,
+    params: list,
+    key_column: str = "key",
+) -> str:
+    """Build SQL WHERE fragment for prefix filtering. Returns empty string if no filter."""
+    if allowed_prefixes is None:
+        return ""
+    clauses = []
+    for p in allowed_prefixes:
+        escaped = p.replace("%", "\\%").replace("_", "\\_")
+        clauses.append(f"{key_column} LIKE ?")
+        params.append(f"{escaped}%")
+    return f" AND ({' OR '.join(clauses)})"
+
+
 def store(
     namespace_id: str,
     key: str,
@@ -36,6 +66,7 @@ def store(
     if_revision: int | None = None,
     issuer_id: str = "human-memory",
     token_jti: str | None = None,
+    allowed_prefixes: list[str] | None = None,
 ) -> dict:
     """Store a JSON document at a key. Returns store response dict.
 
@@ -45,6 +76,9 @@ def store(
     key_error = validate_key(key)
     if key_error:
         raise MemoryOperationError("invalid_key", key_error, status_code=422)
+
+    # Prefix scoping check
+    _check_prefix_access(key, allowed_prefixes)
 
     # Validate metadata
     meta_error = validate_metadata(metadata)
@@ -250,12 +284,16 @@ def retrieve(
     key: str,
     issuer_id: str = "human-memory",
     token_jti: str | None = None,
+    allowed_prefixes: list[str] | None = None,
 ) -> dict:
     """Retrieve a document by exact key. Returns 200 with found: true/false, never 404."""
     # Validate key
     key_error = validate_key(key)
     if key_error:
         raise MemoryOperationError("invalid_key", key_error, status_code=422)
+
+    # Prefix scoping check
+    _check_prefix_access(key, allowed_prefixes)
 
     conn = get_connection()
     try:
@@ -308,6 +346,7 @@ def list_keys(
     cursor: str | None = None,
     issuer_id: str = "human-memory",
     token_jti: str | None = None,
+    allowed_prefixes: list[str] | None = None,
 ) -> dict:
     """List keys with optional prefix filter. Returns metadata only, never values."""
     if limit < 1:
@@ -341,7 +380,10 @@ def list_keys(
             where_clauses.append("key > ?")
             params.append(cursor_key)
 
-        where_sql = " AND ".join(where_clauses)
+        # Token prefix scoping (silent filter)
+        prefix_filter = _build_prefix_filter_sql(allowed_prefixes, params)
+
+        where_sql = " AND ".join(where_clauses) + prefix_filter
 
         # Get total count (for this prefix)
         count_params: list = [namespace_id]
@@ -351,8 +393,10 @@ def list_keys(
             escaped = prefix.replace("%", "\\%").replace("_", "\\_")
             count_params.append(f"{escaped}%")
 
+        count_prefix_filter = _build_prefix_filter_sql(allowed_prefixes, count_params)
+
         total_count = conn.execute(
-            f"SELECT COUNT(*) FROM memory_entries WHERE {' AND '.join(count_where)}",
+            f"SELECT COUNT(*) FROM memory_entries WHERE {' AND '.join(count_where)}{count_prefix_filter}",
             count_params,
         ).fetchone()[0]
 
@@ -459,6 +503,7 @@ def search(
     limit: int = 20,
     issuer_id: str = "human-memory",
     token_jti: str | None = None,
+    allowed_prefixes: list[str] | None = None,
 ) -> dict:
     """Full-text search across a namespace. Returns snippets, never full values.
 
@@ -476,8 +521,13 @@ def search(
 
     conn = get_connection()
     try:
+        search_params: list = [query, namespace_id]
+        prefix_filter = _build_prefix_filter_sql(
+            allowed_prefixes, search_params, key_column="me.key"
+        )
+
         rows = conn.execute(
-            """SELECT
+            f"""SELECT
                    me.key,
                    snippet(memory_fts, 1, '<mark>', '</mark>', '...', 32) AS snippet,
                    rank,
@@ -487,10 +537,10 @@ def search(
                FROM memory_fts
                JOIN memory_entries me ON memory_fts.rowid = me.rowid
                WHERE memory_fts MATCH ?
-                 AND me.namespace_id = ?
+                 AND me.namespace_id = ?{prefix_filter}
                ORDER BY rank
                LIMIT ?""",
-            (query, namespace_id, limit),
+            search_params + [limit],
         ).fetchall()
 
         results = [
@@ -524,37 +574,49 @@ def search(
     }
 
 
-def get_top_prefixes(namespace_id: str, max_prefixes: int = 20) -> list[dict]:
+def get_top_prefixes(
+    namespace_id: str,
+    max_prefixes: int = 20,
+    allowed_prefixes: list[str] | None = None,
+) -> list[dict]:
     """Get top-level key prefixes with counts. Shared by briefing endpoint and dashboard."""
     conn = get_connection()
     try:
+        params: list = [namespace_id]
+        prefix_filter = _build_prefix_filter_sql(allowed_prefixes, params)
         rows = conn.execute(
-            """SELECT
+            f"""SELECT
                    SUBSTR(key, 1, INSTR(key, '/')) AS prefix,
                    COUNT(*) AS count
                FROM memory_entries
-               WHERE namespace_id = ? AND INSTR(key, '/') > 0
+               WHERE namespace_id = ? AND INSTR(key, '/') > 0{prefix_filter}
                GROUP BY prefix
                ORDER BY count DESC
                LIMIT ?""",
-            (namespace_id, max_prefixes),
+            params + [max_prefixes],
         ).fetchall()
         return [{"prefix": row["prefix"], "count": row["count"]} for row in rows]
     finally:
         conn.close()
 
 
-def get_recent_keys(namespace_id: str, limit: int = 10) -> list[dict]:
+def get_recent_keys(
+    namespace_id: str,
+    limit: int = 10,
+    allowed_prefixes: list[str] | None = None,
+) -> list[dict]:
     """Get most recently updated keys with metadata. Used by briefing endpoint."""
     conn = get_connection()
     try:
+        params: list = [namespace_id]
+        prefix_filter = _build_prefix_filter_sql(allowed_prefixes, params)
         rows = conn.execute(
-            """SELECT key, revision, size_bytes, updated_at
+            f"""SELECT key, revision, size_bytes, updated_at
                FROM memory_entries
-               WHERE namespace_id = ?
+               WHERE namespace_id = ?{prefix_filter}
                ORDER BY updated_at DESC
                LIMIT ?""",
-            (namespace_id, limit),
+            params + [limit],
         ).fetchall()
         return [
             {
@@ -582,18 +644,38 @@ def get_last_activity(namespace_id: str) -> str | None:
         conn.close()
 
 
+def _get_prefix_scoped_stats(namespace_id: str, allowed_prefixes: list[str]) -> dict:
+    """Get document count and total bytes for keys matching allowed prefixes."""
+    conn = get_connection()
+    try:
+        params: list = [namespace_id]
+        prefix_filter = _build_prefix_filter_sql(allowed_prefixes, params)
+        row = conn.execute(
+            f"""SELECT COUNT(*) as cnt, COALESCE(SUM(size_bytes), 0) as total
+                FROM memory_entries
+                WHERE namespace_id = ?{prefix_filter}""",
+            params,
+        ).fetchone()
+        return {"document_count": row["cnt"], "total_bytes": row["total"]}
+    finally:
+        conn.close()
+
+
 def briefing(
     namespace_id: str,
     issuer_id: str = "human-memory",
     token_jti: str | None = None,
+    allowed_prefixes: list[str] | None = None,
 ) -> dict:
     """Namespace briefing for agent context injection.
 
     Returns a compact structured summary: counts, quota, top prefixes, recent keys.
     """
+    if allowed_prefixes is not None:
+        scoped_stats = _get_prefix_scoped_stats(namespace_id, allowed_prefixes)
     usage = namespace_service.get_namespace_usage(namespace_id)
-    top_prefixes = get_top_prefixes(namespace_id)
-    recent_keys = get_recent_keys(namespace_id)
+    top_prefixes = get_top_prefixes(namespace_id, allowed_prefixes=allowed_prefixes)
+    recent_keys = get_recent_keys(namespace_id, allowed_prefixes=allowed_prefixes)
     last_activity = get_last_activity(namespace_id)
 
     audit_service.log_operation(
@@ -604,9 +686,16 @@ def briefing(
         token_jti=token_jti,
     )
 
+    doc_count = (
+        scoped_stats["document_count"] if allowed_prefixes is not None else usage["document_count"]
+    )
+    total_bytes = (
+        scoped_stats["total_bytes"] if allowed_prefixes is not None else usage["total_bytes"]
+    )
+
     return {
-        "total_documents": usage["document_count"],
-        "total_bytes": usage["total_bytes"],
+        "total_documents": doc_count,
+        "total_bytes": total_bytes,
         "last_activity": last_activity,
         "top_prefixes": top_prefixes,
         "recent_keys": recent_keys,

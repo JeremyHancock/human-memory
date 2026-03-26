@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS personal_access_tokens (
     account_id TEXT NOT NULL REFERENCES accounts(id),
     name TEXT NOT NULL,
     scopes_json TEXT NOT NULL,
+    prefixes_json TEXT DEFAULT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     expires_at TEXT NOT NULL,
     last_used_at TEXT
@@ -117,8 +118,21 @@ def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
+    """Add prefixes_json column to personal_access_tokens for prefix scoping."""
+    # Check if column already exists (fresh DBs get it from SCHEMA_SQL)
+    columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(personal_access_tokens)").fetchall()
+    }
+    if "prefixes_json" not in columns:
+        conn.execute(
+            "ALTER TABLE personal_access_tokens ADD COLUMN prefixes_json TEXT DEFAULT NULL"
+        )
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
     (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
+    (3, "PAT prefix scoping", _migrate_v2_to_v3),
 ]
 
 

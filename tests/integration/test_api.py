@@ -547,3 +547,126 @@ class TestSearchHTTP:
         r = client_b.post("/memory/search", json={"query": "classified"})
         assert r.status_code == 200
         assert r.json()["total_results"] == 0
+
+
+class TestPrefixScopingHTTP:
+    """End-to-end tests for prefix scoped tokens through the HTTP API."""
+
+    def _make_scoped_client(self, test_account, prefixes):
+        from human_memory.services.token_service import create_pat
+        from fastapi.testclient import TestClient
+        from human_memory.main import app
+
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store", "memory:retrieve", "memory:list", "memory:search"],
+            name="prefix-scoped",
+            expires_in_days=30,
+            prefixes=prefixes,
+        )
+        c = TestClient(app)
+        c.headers["Authorization"] = f"Bearer {token_str}"
+        return c
+
+    def test_store_within_prefix(self, test_account):
+        c = self._make_scoped_client(test_account, ["travel/"])
+        r = c.post("/memory/store", json={"key": "travel/plan", "value": {"x": 1}})
+        assert r.status_code == 200
+        assert r.json()["status"] == "stored"
+
+    def test_store_outside_prefix_rejected(self, test_account):
+        c = self._make_scoped_client(test_account, ["travel/"])
+        r = c.post("/memory/store", json={"key": "secret/plan", "value": {"x": 1}})
+        assert r.status_code == 403
+        assert r.json()["error"] == "prefix_not_allowed"
+        assert "allowed_prefixes" in r.json()
+
+    def test_retrieve_within_prefix(self, test_account):
+        c = self._make_scoped_client(test_account, ["travel/"])
+        c.post("/memory/store", json={"key": "travel/plan", "value": {"x": 1}})
+        r = c.post("/memory/retrieve", json={"key": "travel/plan"})
+        assert r.status_code == 200
+        assert r.json()["found"] is True
+
+    def test_retrieve_outside_prefix_rejected(self, test_account):
+        # Store with full-access first
+        from human_memory.services.memory_service import store
+
+        store(test_account["namespace_id"], "secret/plan", {"x": 1})
+
+        c = self._make_scoped_client(test_account, ["travel/"])
+        r = c.post("/memory/retrieve", json={"key": "secret/plan"})
+        assert r.status_code == 403
+        assert r.json()["error"] == "prefix_not_allowed"
+
+    def test_list_silently_filtered(self, test_account):
+        from human_memory.services.memory_service import store
+
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1})
+        store(ns, "work/tasks", {"x": 2})
+        store(ns, "secret/data", {"x": 3})
+
+        c = self._make_scoped_client(test_account, ["travel/"])
+        r = c.post("/memory/list", json={})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_count"] == 1
+        keys = [k["key"] for k in data["keys"]]
+        assert keys == ["travel/plan"]
+
+    def test_search_filtered_by_prefix(self, test_account):
+        from human_memory.services.memory_service import store
+
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"content": "beach vacation"})
+        store(ns, "secret/plan", {"content": "beach house"})
+
+        c = self._make_scoped_client(test_account, ["travel/"])
+        r = c.post("/memory/search", json={"query": "beach"})
+        assert r.status_code == 200
+        data = r.json()
+        keys = [res["key"] for res in data["results"]]
+        assert "travel/plan" in keys
+        assert "secret/plan" not in keys
+
+    def test_briefing_filtered_by_prefix(self, test_account):
+        from human_memory.services.memory_service import store
+
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1})
+        store(ns, "travel/budget", {"x": 2})
+        store(ns, "work/tasks", {"x": 3})
+
+        c = self._make_scoped_client(test_account, ["travel/"])
+        r = c.post("/memory/briefing", json={})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_documents"] == 2
+
+    def test_full_access_token_unaffected(self, authed_client):
+        """Token without prefixes has full access (backward compat)."""
+        client, _ = authed_client
+        r = client.post("/memory/store", json={"key": "any/key", "value": {"x": 1}})
+        assert r.status_code == 200
+        assert r.json()["status"] == "stored"
+
+    def test_create_pat_with_prefixes_via_api(self, client, test_account):
+        from human_memory.services.account_service import create_session
+
+        session = create_session(test_account["id"])
+        client.cookies.set("hm_session", session["session_id"])
+        r = client.post(
+            "/api/tokens",
+            json={
+                "name": "prefixed-token",
+                "scopes": ["memory:store"],
+                "prefixes": ["travel/"],
+                "expires_in_days": 30,
+            },
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["prefixes"] == ["travel/"]
+        assert "token" in data

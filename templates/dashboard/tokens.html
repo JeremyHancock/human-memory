@@ -14,6 +14,7 @@
             <tr>
                 <th>Name</th>
                 <th>Scopes</th>
+                <th>Prefixes</th>
                 <th>Created</th>
                 <th>Expires</th>
                 <th>Last Used</th>
@@ -28,6 +29,15 @@
                     {% for scope in token.scopes %}
                     <span class="badge badge-muted">{{ scope }}</span>
                     {% endfor %}
+                </td>
+                <td>
+                    {% if token.prefixes %}
+                        {% for prefix in token.prefixes %}
+                        <span class="badge badge-muted">{{ prefix }}</span>
+                        {% endfor %}
+                    {% else %}
+                        <span style="color: var(--text-muted);">All</span>
+                    {% endif %}
                 </td>
                 <td style="color: var(--text-muted);">{{ token.created_at }}</td>
                 <td style="color: var(--text-muted);">{{ token.expires_at }}</td>
