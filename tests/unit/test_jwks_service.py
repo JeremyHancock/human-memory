@@ -97,7 +97,9 @@ class TestJWKSFetcher:
     def test_fetch_failure_returns_none(self):
         """JWKS fetch failure returns None gracefully."""
         fetcher = JWKSFetcher()
-        with patch("human_memory.services.jwks_service.httpx.get", side_effect=Exception("network error")):
+        with patch(
+            "human_memory.services.jwks_service.httpx.get", side_effect=Exception("network error")
+        ):
             result = fetcher.get_key("art_offline")
             assert result is None
 
@@ -134,6 +136,8 @@ class TestJWKSFetcher:
 
         fetcher._clear()
         # After clear, cooldown is reset so it would try to fetch — mock it
-        with patch("human_memory.services.jwks_service.httpx.get", side_effect=Exception("no fetch")):
+        with patch(
+            "human_memory.services.jwks_service.httpx.get", side_effect=Exception("no fetch")
+        ):
             result = fetcher.get_key("art_clear")
             assert result is None

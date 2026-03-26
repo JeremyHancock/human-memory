@@ -17,6 +17,7 @@ from human_memory.services.jwks_service import jwks_fetcher
 
 # --- Test key infrastructure ---
 
+
 @pytest.fixture
 def art_keys():
     """Generate an RS256 key pair for artifact signing."""
@@ -101,7 +102,9 @@ def _valid_claims(ac_hash: str, namespace_id: str, body_bytes: bytes, **override
     return claims
 
 
-BODY_BYTES = json.dumps({"key": "test/doc", "value": {"hello": "world"}}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+BODY_BYTES = json.dumps(
+    {"key": "test/doc", "value": {"hello": "world"}}, sort_keys=True, separators=(",", ":")
+).encode("utf-8")
 
 
 class TestValidArtifact:

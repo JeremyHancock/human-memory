@@ -80,7 +80,13 @@ async def _wal_checkpoint_loop():
             )
             with _counter_lock:
                 _last_checkpoint_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            log.info("wal_checkpoint", mode="passive", busy=busy, log_frames=log_frames, checkpointed=checkpointed)
+            log.info(
+                "wal_checkpoint",
+                mode="passive",
+                busy=busy,
+                log_frames=log_frames,
+                checkpointed=checkpointed,
+            )
         except Exception:
             log.exception("wal_checkpoint_failed")
 
@@ -147,9 +153,21 @@ async def lifespan(_app: FastAPI):
             None, _sync_wal_checkpoint, "TRUNCATE"
         )
         if busy != 0:
-            log.warning("shutdown_wal_checkpoint_incomplete", mode="truncate", busy=busy, log_frames=log_frames, checkpointed=checkpointed)
+            log.warning(
+                "shutdown_wal_checkpoint_incomplete",
+                mode="truncate",
+                busy=busy,
+                log_frames=log_frames,
+                checkpointed=checkpointed,
+            )
         else:
-            log.info("shutdown_wal_checkpoint", mode="truncate", busy=busy, log_frames=log_frames, checkpointed=checkpointed)
+            log.info(
+                "shutdown_wal_checkpoint",
+                mode="truncate",
+                busy=busy,
+                log_frames=log_frames,
+                checkpointed=checkpointed,
+            )
     except Exception:
         log.exception("shutdown_wal_checkpoint_failed")
 
@@ -173,6 +191,7 @@ _templates = Jinja2Templates(directory="templates")
 async def landing_page(request: Request):
     """Public landing page."""
     return _templates.TemplateResponse(request, "landing.html")
+
 
 # Include routers
 app.include_router(memory.router)

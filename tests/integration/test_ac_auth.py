@@ -38,14 +38,17 @@ def clear_replay():
 def ac_env(monkeypatch):
     """Configure AC_SERVICE_KEY in settings."""
     from human_memory.config import Settings
+
     monkeypatch.setenv("AC_SERVICE_KEY", AC_SERVICE_KEY)
     new_settings = Settings()
     monkeypatch.setattr("human_memory.config.settings", new_settings)
 
     import human_memory.middleware.auth_middleware as auth_mw
+
     monkeypatch.setattr(auth_mw, "settings", new_settings)
 
     import human_memory.middleware.service_auth as sa_mod
+
     monkeypatch.setattr(sa_mod, "settings", new_settings)
 
     return AC_SERVICE_KEY
@@ -56,6 +59,7 @@ def ac_binding(ac_env):
     """Create an AC-brokered account via integration endpoint, return (hash, namespace_id)."""
     ac_hash = "c" * 64
     from human_memory.services import account_service
+
     account = account_service.create_account(f"ac_{ac_hash[:16]}@ac.internal")
     namespace_id = account["namespace_id"]
 
@@ -77,7 +81,9 @@ def _make_request_hash(method: str, path: str, body_bytes: bytes) -> str:
     return hashlib.sha256(hash_input).hexdigest()
 
 
-def _make_artifact(private_key, kid, ac_hash, namespace_id, action, method, path, body_bytes, **overrides):
+def _make_artifact(
+    private_key, kid, ac_hash, namespace_id, action, method, path, body_bytes, **overrides
+):
     """Build and sign an artifact JWT."""
     now = int(time.time())
     claims = {
@@ -99,10 +105,14 @@ def _make_artifact(private_key, kid, ac_hash, namespace_id, action, method, path
     return pyjwt.encode(claims, private_key, algorithm="RS256", headers={"kid": kid})
 
 
-def _ac_request(client, method, path, body_dict, private_key, kid, ac_hash, namespace_id, action, **overrides):
+def _ac_request(
+    client, method, path, body_dict, private_key, kid, ac_hash, namespace_id, action, **overrides
+):
     """Make an artifact-authed request. Returns response."""
     body_bytes = json.dumps(body_dict, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    artifact = _make_artifact(private_key, kid, ac_hash, namespace_id, action, method, path, body_bytes, **overrides)
+    artifact = _make_artifact(
+        private_key, kid, ac_hash, namespace_id, action, method, path, body_bytes, **overrides
+    )
     headers = {
         "Authorization": f"Bearer {AC_SERVICE_KEY}",
         "X-AgentCafe-Authorization": f"Bearer {artifact}",
@@ -117,9 +127,15 @@ class TestArtifactAuthStore:
         ac_hash, ns_id = ac_binding
 
         resp = _ac_request(
-            client, "POST", "/memory/store",
+            client,
+            "POST",
+            "/memory/store",
             {"key": "test/ac/doc", "value": {"hello": "from-ac"}},
-            private_key, kid, ac_hash, ns_id, "store",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "store",
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -132,16 +148,28 @@ class TestArtifactAuthStore:
 
         # Store
         _ac_request(
-            client, "POST", "/memory/store",
+            client,
+            "POST",
+            "/memory/store",
             {"key": "test/ac/retrieve", "value": {"data": 42}},
-            private_key, kid, ac_hash, ns_id, "store",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "store",
         )
 
         # Retrieve
         resp = _ac_request(
-            client, "POST", "/memory/retrieve",
+            client,
+            "POST",
+            "/memory/retrieve",
             {"key": "test/ac/retrieve"},
-            private_key, kid, ac_hash, ns_id, "retrieve",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "retrieve",
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -156,16 +184,28 @@ class TestArtifactAuthList:
 
         # Store a doc
         _ac_request(
-            client, "POST", "/memory/store",
+            client,
+            "POST",
+            "/memory/store",
             {"key": "test/ac/listed", "value": {"x": 1}},
-            private_key, kid, ac_hash, ns_id, "store",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "store",
         )
 
         # List
         resp = _ac_request(
-            client, "POST", "/memory/list",
+            client,
+            "POST",
+            "/memory/list",
             {"prefix": "test/ac/"},
-            private_key, kid, ac_hash, ns_id, "list",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "list",
         )
         assert resp.status_code == 200
         keys = [e["key"] for e in resp.json()["keys"]]
@@ -179,16 +219,28 @@ class TestArtifactAuthSearch:
 
         # Store a doc with searchable content
         _ac_request(
-            client, "POST", "/memory/store",
+            client,
+            "POST",
+            "/memory/store",
             {"key": "test/ac/searchable", "value": {"content": "quantum entanglement experiments"}},
-            private_key, kid, ac_hash, ns_id, "store",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "store",
         )
 
         # Search
         resp = _ac_request(
-            client, "POST", "/memory/search",
+            client,
+            "POST",
+            "/memory/search",
             {"query": "quantum entanglement"},
-            private_key, kid, ac_hash, ns_id, "search",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "search",
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -202,16 +254,28 @@ class TestArtifactAuthBriefing:
 
         # Store a doc
         _ac_request(
-            client, "POST", "/memory/store",
+            client,
+            "POST",
+            "/memory/store",
             {"key": "test/ac/brief", "value": {"note": "briefing test"}},
-            private_key, kid, ac_hash, ns_id, "store",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "store",
         )
 
         # Briefing
         resp = _ac_request(
-            client, "POST", "/memory/briefing",
+            client,
+            "POST",
+            "/memory/briefing",
             {},
-            private_key, kid, ac_hash, ns_id, "briefing",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "briefing",
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -230,9 +294,15 @@ class TestNamespaceIsolation:
 
         # AC user retrieves the same key — should get found: false
         resp = _ac_request(
-            client, "POST", "/memory/retrieve",
+            client,
+            "POST",
+            "/memory/retrieve",
             {"key": "test/pat/secret"},
-            private_key, kid, ac_hash, ns_id, "retrieve",
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
+            "retrieve",
         )
         assert resp.status_code == 200
         assert resp.json()["found"] is False
@@ -273,16 +343,28 @@ class TestNamespaceIsolation:
 
         # User A stores
         _ac_request(
-            client, "POST", "/memory/store",
+            client,
+            "POST",
+            "/memory/store",
             {"key": "test/isolation", "value": {"owner": "a"}},
-            private_key, kid, hash_a, ns_a, "store",
+            private_key,
+            kid,
+            hash_a,
+            ns_a,
+            "store",
         )
 
         # User B retrieves — should not find it
         resp = _ac_request(
-            client, "POST", "/memory/retrieve",
+            client,
+            "POST",
+            "/memory/retrieve",
             {"key": "test/isolation"},
-            private_key, kid, hash_b, ns_b, "retrieve",
+            private_key,
+            kid,
+            hash_b,
+            ns_b,
+            "retrieve",
         )
         assert resp.status_code == 200
         assert resp.json()["found"] is False
@@ -292,7 +374,9 @@ class TestPATRegression:
     def test_pat_still_works(self, authed_client):
         """PAT auth path remains fully functional."""
         client, account = authed_client
-        resp = client.post("/memory/store", json={"key": "test/pat/regression", "value": {"works": True}})
+        resp = client.post(
+            "/memory/store", json={"key": "test/pat/regression", "value": {"works": True}}
+        )
         assert resp.status_code == 200
 
         resp = client.post("/memory/retrieve", json={"key": "test/pat/regression"})
@@ -307,8 +391,12 @@ class TestArtifactAuthErrors:
         private_key, _, kid = art_keys
         ac_hash, ns_id = ac_binding
 
-        body_bytes = json.dumps({"key": "test/fail"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        artifact = _make_artifact(private_key, kid, ac_hash, ns_id, "store", "POST", "/memory/store", body_bytes)
+        body_bytes = json.dumps({"key": "test/fail"}, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+        artifact = _make_artifact(
+            private_key, kid, ac_hash, ns_id, "store", "POST", "/memory/store", body_bytes
+        )
 
         # Only send artifact header, no Authorization
         resp = client.post(
@@ -322,8 +410,12 @@ class TestArtifactAuthErrors:
         private_key, _, kid = art_keys
         ac_hash, ns_id = ac_binding
 
-        body_bytes = json.dumps({"key": "test/fail"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        artifact = _make_artifact(private_key, kid, ac_hash, ns_id, "store", "POST", "/memory/store", body_bytes)
+        body_bytes = json.dumps({"key": "test/fail"}, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+        artifact = _make_artifact(
+            private_key, kid, ac_hash, ns_id, "store", "POST", "/memory/store", body_bytes
+        )
 
         resp = client.post(
             "/memory/store",
@@ -344,9 +436,14 @@ class TestArtifactAuthErrors:
         body_dict = {"key": "test/scope", "value": {"x": 1}}
         body_bytes = json.dumps(body_dict, sort_keys=True, separators=(",", ":")).encode("utf-8")
         artifact = _make_artifact(
-            private_key, kid, ac_hash, ns_id,
+            private_key,
+            kid,
+            ac_hash,
+            ns_id,
             "retrieve",  # action = retrieve
-            "POST", "/memory/store", body_bytes,
+            "POST",
+            "/memory/store",
+            body_bytes,
         )
         headers = {
             "Authorization": f"Bearer {AC_SERVICE_KEY}",

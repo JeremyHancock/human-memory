@@ -24,33 +24,41 @@ def isolated_env(tmp_path, monkeypatch):
 
     # Reload settings with new env
     from human_memory.config import Settings
+
     new_settings = Settings()
     monkeypatch.setattr("human_memory.config.settings", new_settings)
 
     # Also patch any module that imported settings directly
     import human_memory.database
+
     monkeypatch.setattr(human_memory.database, "get_database_path", lambda: Path(db_path))
 
     import human_memory.services.token_service as ts
+
     monkeypatch.setattr(ts, "settings", new_settings)
     ts._key_cache["private"] = None
     ts._key_cache["public"] = None
 
     import human_memory.main as main_mod
+
     monkeypatch.setattr(main_mod, "settings", new_settings)
 
     import human_memory.middleware.auth_middleware as auth_mw_mod
+
     monkeypatch.setattr(auth_mw_mod, "settings", new_settings)
 
     import human_memory.middleware.service_auth as sa_mod
+
     monkeypatch.setattr(sa_mod, "settings", new_settings)
 
     import human_memory.services.jwks_service as jwks_mod
+
     monkeypatch.setattr(jwks_mod, "settings", new_settings)
 
     # Generate keys and init DB
     from human_memory.utils.crypto import generate_rsa_keypair
     from human_memory.database import init_database
+
     generate_rsa_keypair(priv_key, pub_key)
     init_database()
 
@@ -59,6 +67,7 @@ def isolated_env(tmp_path, monkeypatch):
 def test_account():
     """Create a test account and return its dict."""
     from human_memory.services.account_service import create_account
+
     return create_account("test@example.com")
 
 
@@ -66,6 +75,7 @@ def test_account():
 def test_pat(test_account):
     """Create a test PAT with all scopes. Returns (token_str, jti, account)."""
     from human_memory.services.token_service import create_pat
+
     token_str, jti, expires_at = create_pat(
         account_id=test_account["id"],
         namespace_id=test_account["namespace_id"],
@@ -80,6 +90,7 @@ def test_pat(test_account):
 def client():
     """FastAPI test client."""
     from human_memory.main import app
+
     return TestClient(app)
 
 

@@ -7,7 +7,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from human_memory.config import settings
-from human_memory.services import account_service, audit_service, memory_service, namespace_service, token_service
+from human_memory.services import (
+    account_service,
+    audit_service,
+    memory_service,
+    namespace_service,
+    token_service,
+)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -42,14 +48,18 @@ async def overview(request: Request, account=Depends(_require_session)):
     prefix_entries = memory_service.get_top_prefixes(account["namespace_id"], max_prefixes=5)
     top_prefixes = [(p["prefix"], p["count"]) for p in prefix_entries]
 
-    return templates.TemplateResponse(request, "dashboard/overview.html", {
-        "account": account,
-        "usage": usage,
-        "pats_count": len(pats),
-        "recent_activity": audit["entries"][:5],
-        "top_prefixes": top_prefixes,
-        "total_keys": usage["document_count"],
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/overview.html",
+        {
+            "account": account,
+            "usage": usage,
+            "pats_count": len(pats),
+            "recent_activity": audit["entries"][:5],
+            "top_prefixes": top_prefixes,
+            "total_keys": usage["document_count"],
+        },
+    )
 
 
 @router.get("/browse", response_class=HTMLResponse)
@@ -66,13 +76,17 @@ async def browse(
         limit=50,
         cursor=cursor,
     )
-    return templates.TemplateResponse(request, "dashboard/browse.html", {
-        "account": account,
-        "keys": result["keys"],
-        "next_cursor": result["next_cursor"],
-        "total_count": result["total_count"],
-        "current_prefix": prefix,
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/browse.html",
+        {
+            "account": account,
+            "keys": result["keys"],
+            "next_cursor": result["next_cursor"],
+            "total_count": result["total_count"],
+            "current_prefix": prefix,
+        },
+    )
 
 
 @router.get("/document/{key:path}", response_class=HTMLResponse)
@@ -84,15 +98,19 @@ async def view_document(request: Request, key: str, account=Depends(_require_ses
 
     formatted_value = json.dumps(result["value"], indent=2, ensure_ascii=False)
 
-    return templates.TemplateResponse(request, "dashboard/document.html", {
-        "account": account,
-        "key": key,
-        "value_formatted": formatted_value,
-        "revision": result["revision"],
-        "size_bytes": result["size_bytes"],
-        "updated_at": result["updated_at"],
-        "metadata": result.get("metadata"),
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/document.html",
+        {
+            "account": account,
+            "key": key,
+            "value_formatted": formatted_value,
+            "revision": result["revision"],
+            "size_bytes": result["size_bytes"],
+            "updated_at": result["updated_at"],
+            "metadata": result.get("metadata"),
+        },
+    )
 
 
 @router.post("/document/{key:path}/delete")
@@ -108,18 +126,26 @@ async def delete_document(key: str, account=Depends(_require_session)):
 async def tokens_page(request: Request, account=Depends(_require_session)):
     """PAT management page."""
     pats = token_service.list_pats_for_account(account["id"])
-    return templates.TemplateResponse(request, "dashboard/tokens.html", {
-        "account": account,
-        "tokens": pats,
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/tokens.html",
+        {
+            "account": account,
+            "tokens": pats,
+        },
+    )
 
 
 @router.get("/tokens/create", response_class=HTMLResponse)
 async def create_token_page(request: Request, account=Depends(_require_session)):
     """PAT creation form."""
-    return templates.TemplateResponse(request, "dashboard/token_create.html", {
-        "account": account,
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/token_create.html",
+        {
+            "account": account,
+        },
+    )
 
 
 @router.get("/audit", response_class=HTMLResponse)
@@ -130,13 +156,19 @@ async def audit_page(
 ):
     """Audit trail page."""
     result = audit_service.get_audit_log(
-        account["namespace_id"], limit=50, cursor=cursor,
+        account["namespace_id"],
+        limit=50,
+        cursor=cursor,
     )
-    return templates.TemplateResponse(request, "dashboard/audit.html", {
-        "account": account,
-        "entries": result["entries"],
-        "next_cursor": result["next_cursor"],
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/audit.html",
+        {
+            "account": account,
+            "entries": result["entries"],
+            "next_cursor": result["next_cursor"],
+        },
+    )
 
 
 @router.get("/setup", response_class=HTMLResponse)
@@ -163,8 +195,12 @@ First move: call POST {settings.BASE_URL}/memory/list with no prefix to see what
 
 If you do not have a token, ask the human to create a Personal Access Token from their Human Memory dashboard."""
 
-    return templates.TemplateResponse(request, "dashboard/setup.html", {
-        "account": account,
-        "bootstrap_prompt": bootstrap_prompt,
-        "base_url": settings.BASE_URL,
-    })
+    return templates.TemplateResponse(
+        request,
+        "dashboard/setup.html",
+        {
+            "account": account,
+            "bootstrap_prompt": bootstrap_prompt,
+            "base_url": settings.BASE_URL,
+        },
+    )

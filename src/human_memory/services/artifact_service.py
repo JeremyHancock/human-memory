@@ -80,9 +80,19 @@ def validate_artifact(
             issuer="agentcafe",
             options={
                 "require": [
-                    "iss", "aud", "sub", "exp", "iat", "jti",
-                    "action", "scopes", "consent_ref", "ac_human_id_hash",
-                    "identity_binding", "request_hash", "standard_version",
+                    "iss",
+                    "aud",
+                    "sub",
+                    "exp",
+                    "iat",
+                    "jti",
+                    "action",
+                    "scopes",
+                    "consent_ref",
+                    "ac_human_id_hash",
+                    "identity_binding",
+                    "request_hash",
+                    "standard_version",
                 ],
             },
             leeway=5,
@@ -90,7 +100,9 @@ def validate_artifact(
     except pyjwt.ExpiredSignatureError:
         raise _artifact_error(401, "artifact_expired", "Artifact has expired")
     except pyjwt.InvalidAudienceError:
-        raise _artifact_error(403, "artifact_audience_mismatch", "Artifact audience does not match this service")
+        raise _artifact_error(
+            403, "artifact_audience_mismatch", "Artifact audience does not match this service"
+        )
     except pyjwt.InvalidIssuerError:
         raise _artifact_error(403, "artifact_issuer_mismatch", "Artifact issuer is not agentcafe")
     except pyjwt.InvalidSignatureError:
@@ -105,7 +117,8 @@ def validate_artifact(
     # 4. standard_version check
     if payload.get("standard_version") != "1.0":
         raise _artifact_error(
-            422, "artifact_version_unsupported",
+            422,
+            "artifact_version_unsupported",
             f"Unsupported standard version: {payload.get('standard_version')}. Supported: 1.0",
             jti=jti,
         )
@@ -120,7 +133,8 @@ def validate_artifact(
     action = payload.get("action")
     if action not in _VALID_ACTIONS:
         raise _artifact_error(
-            403, "artifact_audience_mismatch",
+            403,
+            "artifact_audience_mismatch",
             f"Invalid action for this service: {action}",
             jti=jti,
         )
@@ -132,7 +146,9 @@ def validate_artifact(
     expected_hash = hashlib.sha256(hash_input).hexdigest()
     claimed_hash = payload.get("request_hash", "")
     if not hmac.compare_digest(expected_hash, claimed_hash):
-        raise _artifact_error(400, "request_hash_mismatch", "Request body hash does not match artifact", jti=jti)
+        raise _artifact_error(
+            400, "request_hash_mismatch", "Request body hash does not match artifact", jti=jti
+        )
 
     # 8. consent_ref not revoked
     consent_ref = payload.get("consent_ref", "")
@@ -146,7 +162,8 @@ def validate_artifact(
         conn.close()
     if revoked:
         raise _artifact_error(
-            403, "consent_revoked",
+            403,
+            "consent_revoked",
             f"Consent reference has been revoked: {consent_ref}",
             jti=jti,
         )
@@ -163,17 +180,22 @@ def validate_artifact(
     finally:
         conn.close()
     if not row:
-        raise _artifact_error(403, "artifact_subject_unknown", "No account binding found for this identity", jti=jti)
+        raise _artifact_error(
+            403, "artifact_subject_unknown", "No account binding found for this identity", jti=jti
+        )
     if row["namespace_id"] != sub:
         raise _artifact_error(
-            403, "artifact_subject_unknown",
+            403,
+            "artifact_subject_unknown",
             "Artifact subject does not match account binding",
             jti=jti,
         )
 
     # 10. jti replay detection (MUST for mutating, implemented for all per SHOULD)
     if not replay_guard.check_and_record(jti):
-        raise _artifact_error(409, "artifact_replay_detected", "Artifact has already been used", jti=jti)
+        raise _artifact_error(
+            409, "artifact_replay_detected", "Artifact has already been used", jti=jti
+        )
 
     log.info(
         "artifact_validated",

@@ -41,9 +41,7 @@ class PATCreateRequest(BaseModel):
         min_length=1,
         description="Granted scopes: memory:store, memory:retrieve, memory:list, memory:search",
     )
-    expires_in_days: int = Field(
-        90, ge=1, le=365, description="Token lifetime in days (max 365)"
-    )
+    expires_in_days: int = Field(90, ge=1, le=365, description="Token lifetime in days (max 365)")
 
 
 class PATCreateResponse(BaseModel):

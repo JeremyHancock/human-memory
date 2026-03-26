@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 # --- Requests ---
 
+
 class StoreRequest(BaseModel):
     key: str = Field(..., description="Document key. Must match ^[a-z0-9][a-z0-9/_-]{2,127}$")
     value: Any = Field(..., description="JSON document (max 256 KB after canonicalization)")
@@ -30,6 +31,7 @@ class ListRequest(BaseModel):
 
 
 # --- Responses ---
+
 
 class StoreResponse(BaseModel):
     status: str = "stored"

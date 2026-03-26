@@ -49,9 +49,7 @@ def create_pat(
 
     # Validate TTL
     if expires_in_days < 1 or expires_in_days > settings.PAT_MAX_TTL_DAYS:
-        raise ValueError(
-            f"expires_in_days must be between 1 and {settings.PAT_MAX_TTL_DAYS}"
-        )
+        raise ValueError(f"expires_in_days must be between 1 and {settings.PAT_MAX_TTL_DAYS}")
 
     now = datetime.now(timezone.utc)
     exp = now + timedelta(days=expires_in_days)
@@ -105,9 +103,7 @@ def validate_token(token_str: str) -> TokenClaims:
     # Check revocation
     conn = get_connection()
     try:
-        row = conn.execute(
-            "SELECT 1 FROM revoked_tokens WHERE jti = ?", (jti,)
-        ).fetchone()
+        row = conn.execute("SELECT 1 FROM revoked_tokens WHERE jti = ?", (jti,)).fetchone()
         if row:
             raise jwt.InvalidTokenError("Token has been revoked")
     finally:
@@ -156,9 +152,7 @@ def prune_expired_revocations() -> int:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     conn = get_connection()
     try:
-        cursor = conn.execute(
-            "DELETE FROM revoked_tokens WHERE expires_at < ?", (now,)
-        )
+        cursor = conn.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now,))
         conn.commit()
         return cursor.rowcount
     finally:

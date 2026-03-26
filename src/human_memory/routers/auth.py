@@ -34,6 +34,7 @@ def _require_session(account=Depends(_get_session_account)):
 
 # --- Magic Link Auth ---
 
+
 @router.get("/auth/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     """Render the login page."""
@@ -101,6 +102,7 @@ async def logout(session_id: str | None = Cookie(None, alias="hm_session")):
 
 
 # --- PAT Management (API) ---
+
 
 @router.post("/api/tokens")
 async def create_pat(

@@ -1,7 +1,6 @@
 """Integration tests for the HTTP API endpoints."""
 
 
-
 class TestHealthEndpoint:
     def test_health(self, client):
         r = client.get("/health")
@@ -20,10 +19,13 @@ class TestBootstrapEndpoint:
 class TestMemoryStoreAPI:
     def test_store_success(self, authed_client):
         client, _ = authed_client
-        r = client.post("/memory/store", json={
-            "key": "test/hello",
-            "value": {"msg": "world"},
-        })
+        r = client.post(
+            "/memory/store",
+            json={
+                "key": "test/hello",
+                "value": {"msg": "world"},
+            },
+        )
         assert r.status_code == 200
         data = r.json()
         assert data["status"] == "stored"
@@ -31,36 +33,48 @@ class TestMemoryStoreAPI:
 
     def test_store_with_metadata(self, authed_client):
         client, _ = authed_client
-        r = client.post("/memory/store", json={
-            "key": "test/meta",
-            "value": {"v": 1},
-            "metadata": {"producer": "test"},
-        })
+        r = client.post(
+            "/memory/store",
+            json={
+                "key": "test/meta",
+                "value": {"v": 1},
+                "metadata": {"producer": "test"},
+            },
+        )
         assert r.status_code == 200
 
     def test_store_invalid_key(self, authed_client):
         client, _ = authed_client
-        r = client.post("/memory/store", json={
-            "key": "INVALID!",
-            "value": {"v": 1},
-        })
+        r = client.post(
+            "/memory/store",
+            json={
+                "key": "INVALID!",
+                "value": {"v": 1},
+            },
+        )
         assert r.status_code == 422
 
     def test_store_no_auth(self, client):
-        r = client.post("/memory/store", json={
-            "key": "test/noauth",
-            "value": {"v": 1},
-        })
+        r = client.post(
+            "/memory/store",
+            json={
+                "key": "test/noauth",
+                "value": {"v": 1},
+            },
+        )
         assert r.status_code == 401
 
     def test_store_revision_conflict(self, authed_client):
         client, _ = authed_client
         client.post("/memory/store", json={"key": "test/rev", "value": {"v": 1}})
-        r = client.post("/memory/store", json={
-            "key": "test/rev",
-            "value": {"v": 2},
-            "if_revision": 99,
-        })
+        r = client.post(
+            "/memory/store",
+            json={
+                "key": "test/rev",
+                "value": {"v": 2},
+                "if_revision": 99,
+            },
+        )
         assert r.status_code == 409
         assert r.json()["error"] == "revision_mismatch"
 
@@ -123,6 +137,7 @@ class TestScopeEnforcement:
     def test_store_without_store_scope(self, client, test_account):
         """A token with only retrieve scope cannot store."""
         from human_memory.services.token_service import create_pat
+
         token_str, _, _ = create_pat(
             account_id=test_account["id"],
             namespace_id=test_account["namespace_id"],
@@ -136,6 +151,7 @@ class TestScopeEnforcement:
 
     def test_retrieve_without_retrieve_scope(self, client, test_account):
         from human_memory.services.token_service import create_pat
+
         token_str, _, _ = create_pat(
             account_id=test_account["id"],
             namespace_id=test_account["namespace_id"],
@@ -177,11 +193,15 @@ class TestAuthFlow:
         session_cookie = r.cookies["hm_session"]
 
         # Create PAT
-        r = client.post("/api/tokens", json={
-            "name": "my-agent",
-            "scopes": ["memory:store", "memory:retrieve"],
-            "expires_in_days": 30,
-        }, cookies={"hm_session": session_cookie})
+        r = client.post(
+            "/api/tokens",
+            json={
+                "name": "my-agent",
+                "scopes": ["memory:store", "memory:retrieve"],
+                "expires_in_days": 30,
+            },
+            cookies={"hm_session": session_cookie},
+        )
         assert r.status_code == 200
         assert "token" in r.json()
         jti = r.json()["jti"]
@@ -201,9 +221,14 @@ class TestAuthFlow:
         assert not any(t["jti"] == jti for t in r.json()["tokens"])
 
     def test_unauthenticated_api_tokens(self, client):
-        r = client.post("/api/tokens", json={
-            "name": "test", "scopes": ["memory:store"], "expires_in_days": 30,
-        })
+        r = client.post(
+            "/api/tokens",
+            json={
+                "name": "test",
+                "scopes": ["memory:store"],
+                "expires_in_days": 30,
+            },
+        )
         assert r.status_code == 401
 
 
@@ -272,7 +297,11 @@ class TestRevokedTokenHTTP:
 
     def test_revoked_pat_rejected(self, client, test_account):
         """Create a PAT, use it successfully, revoke it, verify rejection."""
-        from human_memory.services.token_service import create_pat, list_pats_for_account, revoke_token
+        from human_memory.services.token_service import (
+            create_pat,
+            list_pats_for_account,
+            revoke_token,
+        )
 
         token_str, jti, _ = create_pat(
             account_id=test_account["id"],
@@ -297,7 +326,11 @@ class TestRevokedTokenHTTP:
 
     def test_revoked_pat_cannot_retrieve(self, client, test_account):
         """Revoked token also rejected for retrieve, not just store."""
-        from human_memory.services.token_service import create_pat, list_pats_for_account, revoke_token
+        from human_memory.services.token_service import (
+            create_pat,
+            list_pats_for_account,
+            revoke_token,
+        )
 
         token_str, jti, _ = create_pat(
             account_id=test_account["id"],
@@ -326,20 +359,27 @@ class TestQuotaEnforcementHTTP:
     def test_document_too_large(self, authed_client, monkeypatch):
         """Document exceeding size limit returns 413 with correct error code."""
         # Lower the limit to make testing feasible
-        monkeypatch.setattr("human_memory.services.namespace_service.settings.DOCUMENT_MAX_BYTES", 100)
+        monkeypatch.setattr(
+            "human_memory.services.namespace_service.settings.DOCUMENT_MAX_BYTES", 100
+        )
 
         client, _ = authed_client
-        r = client.post("/memory/store", json={
-            "key": "test/huge",
-            "value": {"data": "x" * 200},
-        })
+        r = client.post(
+            "/memory/store",
+            json={
+                "key": "test/huge",
+                "value": {"data": "x" * 200},
+            },
+        )
         assert r.status_code == 413
         assert r.json()["error"] == "document_too_large"
 
     def test_document_count_exceeded(self, authed_client, monkeypatch):
         """Exceeding document count limit returns 413 with correct error code."""
         # Lower the limit to make testing feasible
-        monkeypatch.setattr("human_memory.services.namespace_service.settings.NAMESPACE_MAX_DOCUMENTS", 3)
+        monkeypatch.setattr(
+            "human_memory.services.namespace_service.settings.NAMESPACE_MAX_DOCUMENTS", 3
+        )
 
         client, _ = authed_client
         for i in range(3):
@@ -354,8 +394,12 @@ class TestQuotaEnforcementHTTP:
     def test_namespace_byte_quota_exceeded(self, authed_client, monkeypatch):
         """Exceeding namespace byte quota returns 413 with correct error code."""
         # Set a tiny byte quota
-        monkeypatch.setattr("human_memory.services.namespace_service.settings.NAMESPACE_MAX_BYTES", 50)
-        monkeypatch.setattr("human_memory.services.namespace_service.settings.DOCUMENT_MAX_BYTES", 256 * 1024)
+        monkeypatch.setattr(
+            "human_memory.services.namespace_service.settings.NAMESPACE_MAX_BYTES", 50
+        )
+        monkeypatch.setattr(
+            "human_memory.services.namespace_service.settings.DOCUMENT_MAX_BYTES", 256 * 1024
+        )
 
         client, _ = authed_client
         # First store should work (small doc)
@@ -438,7 +482,10 @@ class TestSearchHTTP:
 
     def test_search_success(self, client, test_account):
         c = self._make_search_client(client, test_account)
-        c.post("/memory/store", json={"key": "test/doc", "value": {"content": "quantum computing research"}})
+        c.post(
+            "/memory/store",
+            json={"key": "test/doc", "value": {"content": "quantum computing research"}},
+        )
         r = c.post("/memory/search", json={"query": "quantum"})
         assert r.status_code == 200
         data = r.json()
@@ -478,7 +525,10 @@ class TestSearchHTTP:
 
         # User A stores a document
         c_a = self._make_search_client(client, test_account)
-        c_a.post("/memory/store", json={"key": "test/secret", "value": {"content": "classified data alpha"}})
+        c_a.post(
+            "/memory/store",
+            json={"key": "test/secret", "value": {"content": "classified data alpha"}},
+        )
 
         # User B creates account and searches
         account_b = create_account("userb@example.com")
@@ -491,6 +541,7 @@ class TestSearchHTTP:
         )
         from fastapi.testclient import TestClient
         from human_memory.main import app
+
         client_b = TestClient(app)
         client_b.headers["Authorization"] = f"Bearer {token_b}"
         r = client_b.post("/memory/search", json={"query": "classified"})

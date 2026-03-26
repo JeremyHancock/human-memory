@@ -66,16 +66,18 @@ def get_audit_log(
             if i >= limit:
                 next_cursor = row["timestamp"]
                 break
-            entries.append({
-                "id": row["id"],
-                "timestamp": row["timestamp"],
-                "issuer_id": row["issuer_id"],
-                "operation": row["operation"],
-                "key": row["key"],
-                "size_bytes": row["size_bytes"],
-                "result": row["result"],
-                "token_jti": row["token_jti"],
-            })
+            entries.append(
+                {
+                    "id": row["id"],
+                    "timestamp": row["timestamp"],
+                    "issuer_id": row["issuer_id"],
+                    "operation": row["operation"],
+                    "key": row["key"],
+                    "size_bytes": row["size_bytes"],
+                    "result": row["result"],
+                    "token_jti": row["token_jti"],
+                }
+            )
 
         return {"entries": entries, "next_cursor": next_cursor}
     finally:

@@ -11,6 +11,7 @@ class TestSchemaVersion:
     def test_fresh_db_gets_latest_version(self):
         """A freshly initialized database should have the latest schema version."""
         from human_memory.database import get_connection
+
         conn = get_connection()
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
@@ -21,11 +22,10 @@ class TestSchemaVersion:
     def test_schema_version_has_applied_at(self):
         """Version 1 row should have an applied_at timestamp."""
         from human_memory.database import get_connection
+
         conn = get_connection()
         try:
-            row = conn.execute(
-                "SELECT applied_at FROM schema_version WHERE version = 1"
-            ).fetchone()
+            row = conn.execute("SELECT applied_at FROM schema_version WHERE version = 1").fetchone()
             assert row is not None
             assert row[0] is not None
             assert "T" in row[0]  # ISO format
@@ -35,6 +35,7 @@ class TestSchemaVersion:
     def test_reinit_is_idempotent(self):
         """Calling init_database() again doesn't duplicate version rows."""
         from human_memory.database import init_database, get_connection
+
         init_database()  # Second call
         conn = get_connection()
         try:
@@ -51,22 +52,22 @@ class TestSchemaVersion:
 
         def fake_migrate_v3(conn):
             call_log.append(3)
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS _test_v3 (id INTEGER PRIMARY KEY)"
-            )
+            conn.execute("CREATE TABLE IF NOT EXISTS _test_v3 (id INTEGER PRIMARY KEY)")
 
         def fake_migrate_v4(conn):
             call_log.append(4)
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS _test_v4 (id INTEGER PRIMARY KEY)"
-            )
+            conn.execute("CREATE TABLE IF NOT EXISTS _test_v4 (id INTEGER PRIMARY KEY)")
 
         # DB is already at v2 from real migration. Add v3 and v4.
-        monkeypatch.setattr(db_module, "MIGRATIONS", [
-            *db_module.MIGRATIONS,  # keep real v2 migration
-            (3, "Test migration v3", fake_migrate_v3),
-            (4, "Test migration v4", fake_migrate_v4),
-        ])
+        monkeypatch.setattr(
+            db_module,
+            "MIGRATIONS",
+            [
+                *db_module.MIGRATIONS,  # keep real v2 migration
+                (3, "Test migration v3", fake_migrate_v3),
+                (4, "Test migration v4", fake_migrate_v4),
+            ],
+        )
 
         db_path = db_module.get_database_path()
         db_module._run_migrations(db_path)
@@ -75,9 +76,7 @@ class TestSchemaVersion:
         # Verify versions were recorded
         conn = db_module.get_connection()
         try:
-            rows = conn.execute(
-                "SELECT version FROM schema_version ORDER BY version"
-            ).fetchall()
+            rows = conn.execute("SELECT version FROM schema_version ORDER BY version").fetchall()
             versions = [r[0] for r in rows]
             assert versions == [1, 2, 3, 4]
 
@@ -96,16 +95,18 @@ class TestSchemaVersion:
         import human_memory.database as db_module
 
         def failing_migrate(conn):
-            conn.execute(
-                "CREATE TABLE _test_fail (id INTEGER PRIMARY KEY)"
-            )
+            conn.execute("CREATE TABLE _test_fail (id INTEGER PRIMARY KEY)")
             raise RuntimeError("Simulated migration failure")
 
         # DB is already at v2. Add a failing v3 migration.
-        monkeypatch.setattr(db_module, "MIGRATIONS", [
-            *db_module.MIGRATIONS,  # keep real v2 migration
-            (3, "Failing migration", failing_migrate),
-        ])
+        monkeypatch.setattr(
+            db_module,
+            "MIGRATIONS",
+            [
+                *db_module.MIGRATIONS,  # keep real v2 migration
+                (3, "Failing migration", failing_migrate),
+            ],
+        )
 
         db_path = db_module.get_database_path()
         with pytest.raises(RuntimeError, match="Simulated migration failure"):
@@ -134,9 +135,13 @@ class TestSchemaVersion:
         def should_not_run(conn):
             call_log.append("ran")
 
-        monkeypatch.setattr(db_module, "MIGRATIONS", [
-            (1, "Should be skipped — already at v1", should_not_run),
-        ])
+        monkeypatch.setattr(
+            db_module,
+            "MIGRATIONS",
+            [
+                (1, "Should be skipped — already at v1", should_not_run),
+            ],
+        )
 
         db_path = db_module.get_database_path()
         db_module._run_migrations(db_path)
