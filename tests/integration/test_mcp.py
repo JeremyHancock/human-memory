@@ -43,11 +43,16 @@ class TestMCPProtocol:
 
     def test_initialize(self, client, test_account):
         token = _full_scope_token(test_account)
-        r = _mcp_post(client, token, "initialize", {
-            "protocolVersion": "2025-03-26",
-            "capabilities": {},
-            "clientInfo": {"name": "test", "version": "1.0"},
-        })
+        r = _mcp_post(
+            client,
+            token,
+            "initialize",
+            {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1.0"},
+            },
+        )
         assert r.status_code == 200
         data = r.json()
         assert data["jsonrpc"] == "2.0"
@@ -137,65 +142,105 @@ class TestMCPToolCall:
         token = _full_scope_token(test_account)
 
         # Store
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_store",
-            "arguments": {"key": "test/mcp-doc", "value": {"data": "hello"}},
-        })
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_store",
+                "arguments": {"key": "test/mcp-doc", "value": {"data": "hello"}},
+            },
+        )
         assert r.status_code == 200
         result = r.json()["result"]
         content = json.loads(result["content"][0]["text"])
         assert content["revision"] == 1
 
         # Retrieve
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_retrieve",
-            "arguments": {"key": "test/mcp-doc"},
-        })
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_retrieve",
+                "arguments": {"key": "test/mcp-doc"},
+            },
+        )
         content = json.loads(r.json()["result"]["content"][0]["text"])
         assert content["value"]["data"] == "hello"
 
     def test_list(self, client, test_account):
         token = _full_scope_token(test_account)
-        _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_store",
-            "arguments": {"key": "test/list-doc", "value": 1},
-        })
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_list",
-            "arguments": {"prefix": "test/"},
-        })
+        _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_store",
+                "arguments": {"key": "test/list-doc", "value": 1},
+            },
+        )
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_list",
+                "arguments": {"prefix": "test/"},
+            },
+        )
         content = json.loads(r.json()["result"]["content"][0]["text"])
         assert content["total_count"] >= 1
 
     def test_search(self, client, test_account):
         token = _full_scope_token(test_account)
-        _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_store",
-            "arguments": {"key": "test/searchable", "value": {"text": "unique_mcp_term"}},
-        })
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_search",
-            "arguments": {"query": "unique_mcp_term"},
-        })
+        _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_store",
+                "arguments": {"key": "test/searchable", "value": {"text": "unique_mcp_term"}},
+            },
+        )
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_search",
+                "arguments": {"query": "unique_mcp_term"},
+            },
+        )
         content = json.loads(r.json()["result"]["content"][0]["text"])
         assert content["total_results"] >= 1
 
     def test_briefing(self, client, test_account):
         token = _full_scope_token(test_account)
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_briefing",
-            "arguments": {},
-        })
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_briefing",
+                "arguments": {},
+            },
+        )
         content = json.loads(r.json()["result"]["content"][0]["text"])
         assert "total_documents" in content
         assert "quota" in content
 
     def test_unknown_tool(self, client, test_account):
         token = _full_scope_token(test_account)
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "nonexistent_tool",
-            "arguments": {},
-        })
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "nonexistent_tool",
+                "arguments": {},
+            },
+        )
         data = r.json()
         assert "error" in data
         assert data["error"]["code"] == -32602
@@ -209,10 +254,15 @@ class TestMCPToolCall:
             name="list-only",
             expires_in_days=30,
         )
-        r = _mcp_post(client, token_str, "tools/call", {
-            "name": "human_memory_store",
-            "arguments": {"key": "test/nope", "value": 1},
-        })
+        r = _mcp_post(
+            client,
+            token_str,
+            "tools/call",
+            {
+                "name": "human_memory_store",
+                "arguments": {"key": "test/nope", "value": 1},
+            },
+        )
         data = r.json()
         assert "error" in data
         assert "memory:store" in data["error"]["message"]
@@ -220,10 +270,15 @@ class TestMCPToolCall:
     def test_tool_error_returns_isError(self, client, test_account):
         """MemoryOperationError from a tool returns isError=True."""
         token = _full_scope_token(test_account)
-        r = _mcp_post(client, token, "tools/call", {
-            "name": "human_memory_retrieve",
-            "arguments": {"key": "nonexistent/key"},
-        })
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_retrieve",
+                "arguments": {"key": "nonexistent/key"},
+            },
+        )
         result = r.json()["result"]
         content = json.loads(result["content"][0]["text"])
         assert content["found"] is False

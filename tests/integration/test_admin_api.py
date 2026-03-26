@@ -34,6 +34,7 @@ class TestAdminEndpoints:
     def test_backup_is_valid_sqlite(self, admin_client, tmp_path):
         """The backup file is a valid SQLite database."""
         import sqlite3
+
         resp = admin_client.post("/admin/backup")
         data = resp.json()
         conn = sqlite3.connect(data["path"])
@@ -95,7 +96,12 @@ class TestAdminEndpoints:
         """All admin endpoints return 401 when ADMIN_API_KEY is not configured."""
         assert client.post("/admin/backup").status_code == 401
         assert client.get("/admin/namespace/ns_test/status").status_code == 401
-        assert client.post("/admin/namespace/ns_test/set-writable", json={"writable": False}).status_code == 401
+        assert (
+            client.post(
+                "/admin/namespace/ns_test/set-writable", json={"writable": False}
+            ).status_code
+            == 401
+        )
 
 
 class TestHealthEndpoint:

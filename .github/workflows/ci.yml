@@ -24,8 +24,11 @@ jobs:
       - name: Lint
         run: ruff check .
 
-      - name: Test
-        run: pytest --tb=short -q
+      - name: Format check
+        run: ruff format --check .
+
+      - name: Test with coverage
+        run: pytest --tb=short -q --cov=human_memory --cov-report=term-missing
 
   deploy:
     needs: test

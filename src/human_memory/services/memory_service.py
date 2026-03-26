@@ -18,7 +18,9 @@ from human_memory.utils.json_canon import (
 class MemoryOperationError(Exception):
     """Base error for memory operations."""
 
-    def __init__(self, error_code: str, detail: str, status_code: int = 400, extra: dict | None = None):
+    def __init__(
+        self, error_code: str, detail: str, status_code: int = 400, extra: dict | None = None
+    ):
         self.error_code = error_code
         self.detail = detail
         self.status_code = status_code
@@ -57,7 +59,9 @@ def store(
 
     # Check namespace writable
     if not namespace_service.check_writable(namespace_id):
-        raise MemoryOperationError("namespace_frozen", "Namespace is frozen for migration", status_code=503)
+        raise MemoryOperationError(
+            "namespace_frozen", "Namespace is frozen for migration", status_code=503
+        )
 
     # Ensure namespace exists
     namespace_service.ensure_namespace_exists(namespace_id)
@@ -190,7 +194,15 @@ def store(
                 """INSERT INTO memory_entries
                    (id, namespace_id, key, value_json, metadata_json, revision, size_bytes)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (entry_id, namespace_id, key, canonical_json, metadata_json, new_revision, size_bytes),
+                (
+                    entry_id,
+                    namespace_id,
+                    key,
+                    canonical_json,
+                    metadata_json,
+                    new_revision,
+                    size_bytes,
+                ),
             )
 
             # Sync FTS index
@@ -311,7 +323,9 @@ def list_keys(
             try:
                 cursor_key = base64.b64decode(cursor).decode("utf-8")
             except Exception as exc:
-                raise MemoryOperationError("invalid_request", "Invalid cursor", status_code=422) from exc
+                raise MemoryOperationError(
+                    "invalid_request", "Invalid cursor", status_code=422
+                ) from exc
 
         # Build query
         params: list = [namespace_id]
@@ -361,13 +375,15 @@ def list_keys(
                 next_cursor = base64.b64encode(row["key"].encode("utf-8")).decode("ascii")
                 break
             metadata = json.loads(row["metadata_json"]) if row["metadata_json"] else None
-            keys.append({
-                "key": row["key"],
-                "revision": row["revision"],
-                "size_bytes": row["size_bytes"],
-                "updated_at": row["updated_at"],
-                "metadata": metadata,
-            })
+            keys.append(
+                {
+                    "key": row["key"],
+                    "revision": row["revision"],
+                    "size_bytes": row["size_bytes"],
+                    "updated_at": row["updated_at"],
+                    "metadata": metadata,
+                }
+            )
 
     finally:
         conn.close()
@@ -390,7 +406,9 @@ def list_keys(
 def delete_key(namespace_id: str, key: str) -> bool:
     """Delete a key (human-only, via dashboard). Returns True if deleted, False if not found."""
     if not namespace_service.check_writable(namespace_id):
-        raise MemoryOperationError("namespace_frozen", "Namespace is frozen for migration", status_code=503)
+        raise MemoryOperationError(
+            "namespace_frozen", "Namespace is frozen for migration", status_code=503
+        )
 
     conn = get_connection()
     try:
@@ -420,9 +438,7 @@ def delete_key(namespace_id: str, key: str) -> bool:
         conn.close()
 
     # Update namespace stats
-    namespace_service.update_namespace_stats(
-        namespace_id, bytes_delta=-size_bytes, count_delta=-1
-    )
+    namespace_service.update_namespace_stats(namespace_id, bytes_delta=-size_bytes, count_delta=-1)
 
     # Audit the deletion
     audit_service.log_operation(
@@ -449,7 +465,9 @@ def search(
     Uses FTS5 with namespace isolation via JOIN with memory_entries.
     """
     if not query or not query.strip():
-        raise MemoryOperationError("invalid_request", "Search query cannot be empty", status_code=422)
+        raise MemoryOperationError(
+            "invalid_request", "Search query cannot be empty", status_code=422
+        )
 
     if limit < 1:
         limit = 1

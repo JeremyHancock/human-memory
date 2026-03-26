@@ -2,7 +2,13 @@
 
 import pytest
 
-from human_memory.services.memory_service import MemoryOperationError, store, retrieve, list_keys, delete_key
+from human_memory.services.memory_service import (
+    MemoryOperationError,
+    store,
+    retrieve,
+    list_keys,
+    delete_key,
+)
 
 
 class TestStore:
@@ -185,6 +191,7 @@ class TestDeleteKey:
     def test_delete_updates_namespace_stats(self, test_account):
         ns = test_account["namespace_id"]
         from human_memory.services.namespace_service import get_namespace_status
+
         store(ns, "test/doc", {"v": 1})
         status_before = get_namespace_status(ns)
         assert status_before["document_count"] == 1

@@ -31,9 +31,7 @@ def create_account(email: str) -> dict:
     conn = get_connection()
     try:
         # Check for existing email
-        existing = conn.execute(
-            "SELECT id FROM accounts WHERE email = ?", (email,)
-        ).fetchone()
+        existing = conn.execute("SELECT id FROM accounts WHERE email = ?", (email,)).fetchone()
         if existing:
             raise ValueError(f"Account already exists for email: {email}")
 
@@ -112,9 +110,7 @@ def verify_magic_link_token(token: str) -> str | None:
     """Verify a magic link token. Returns the email or None if invalid/expired."""
     serializer = _get_serializer()
     try:
-        email = serializer.loads(
-            token, salt="magic-link", max_age=settings.MAGIC_LINK_EXPIRY
-        )
+        email = serializer.loads(token, salt="magic-link", max_age=settings.MAGIC_LINK_EXPIRY)
         return normalize_email(email)
     except (BadSignature, SignatureExpired):
         return None
@@ -123,9 +119,9 @@ def verify_magic_link_token(token: str) -> str | None:
 def create_session(account_id: str) -> dict:
     """Create a new session for an account. Returns session dict."""
     session_id = f"sess_{uuid.uuid4().hex}"
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(seconds=settings.SESSION_EXPIRY)
-    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=settings.SESSION_EXPIRY)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
 
     conn = get_connection()
     try:

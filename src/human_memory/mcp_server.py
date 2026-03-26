@@ -193,11 +193,14 @@ def _handle_message(msg: dict, claims: TokenClaims) -> dict | None:
         return None
 
     if method == "initialize":
-        return _jsonrpc_result(req_id, {
-            "protocolVersion": "2025-03-26",
-            "capabilities": SERVER_CAPABILITIES,
-            "serverInfo": SERVER_INFO,
-        })
+        return _jsonrpc_result(
+            req_id,
+            {
+                "protocolVersion": "2025-03-26",
+                "capabilities": SERVER_CAPABILITIES,
+                "serverInfo": SERVER_INFO,
+            },
+        )
 
     if method == "ping":
         return _jsonrpc_result(req_id, {})
@@ -214,22 +217,35 @@ def _handle_message(msg: dict, claims: TokenClaims) -> dict | None:
         if not required_scope:
             return _jsonrpc_error(req_id, -32602, f"Unknown tool: {tool_name}")
         if required_scope not in claims.scopes:
-            return _jsonrpc_error(
-                req_id, -32600, f"Token does not grant '{required_scope}'"
-            )
+            return _jsonrpc_error(req_id, -32600, f"Token does not grant '{required_scope}'")
 
         try:
             result = _dispatch_tool(tool_name, arguments, claims)
-            return _jsonrpc_result(req_id, {
-                "content": [{"type": "text", "text": json.dumps(result)}],
-            })
+            return _jsonrpc_result(
+                req_id,
+                {
+                    "content": [{"type": "text", "text": json.dumps(result)}],
+                },
+            )
         except MemoryOperationError as e:
-            return _jsonrpc_result(req_id, {
-                "content": [{"type": "text", "text": json.dumps({
-                    "error": e.error_code, "detail": e.detail, **e.extra,
-                })}],
-                "isError": True,
-            })
+            return _jsonrpc_result(
+                req_id,
+                {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {
+                                    "error": e.error_code,
+                                    "detail": e.detail,
+                                    **e.extra,
+                                }
+                            ),
+                        }
+                    ],
+                    "isError": True,
+                },
+            )
 
     return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
@@ -251,7 +267,9 @@ async def mcp_endpoint(
     # Validate basic JSON-RPC structure
     if not isinstance(body, dict) or body.get("jsonrpc") != "2.0":
         return JSONResponse(
-            _jsonrpc_error(body.get("id") if isinstance(body, dict) else None, -32600, "Invalid Request"),
+            _jsonrpc_error(
+                body.get("id") if isinstance(body, dict) else None, -32600, "Invalid Request"
+            ),
             status_code=200,
         )
 

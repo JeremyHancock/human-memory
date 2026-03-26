@@ -108,9 +108,7 @@ def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
         )
     """)
-    conn.execute(
-        "CREATE INDEX idx_acbind_namespace ON ac_namespace_bindings(namespace_id)"
-    )
+    conn.execute("CREATE INDEX idx_acbind_namespace ON ac_namespace_bindings(namespace_id)")
     conn.execute("""
         CREATE TABLE revoked_consent_refs (
             consent_ref TEXT PRIMARY KEY,
@@ -150,23 +148,17 @@ def _run_migrations(db_path: Path) -> None:
 
         if current == 0:
             # Fresh DB or pre-versioning DB — record baseline version
-            conn.execute(
-                "INSERT INTO schema_version (version) VALUES (?)", (BASELINE_VERSION,)
-            )
+            conn.execute("INSERT INTO schema_version (version) VALUES (?)", (BASELINE_VERSION,))
             current = BASELINE_VERSION
             log.info("schema_version_initialized", version=current)
 
         for version, description, migrate_fn in MIGRATIONS:
             if version > current:
-                log.info(
-                    "schema_migration_starting", version=version, description=description
-                )
+                log.info("schema_migration_starting", version=version, description=description)
                 try:
                     conn.execute("BEGIN IMMEDIATE")
                     migrate_fn(conn)
-                    conn.execute(
-                        "INSERT INTO schema_version (version) VALUES (?)", (version,)
-                    )
+                    conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
                     conn.execute("COMMIT")
                     log.info("schema_migration_complete", version=version)
                 except Exception:

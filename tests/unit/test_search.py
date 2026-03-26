@@ -40,12 +40,14 @@ class TestContentExtraction:
         assert "30" in result
 
     def test_nested_object(self):
-        result = extract_text_from_json({
-            "trip": {
-                "destination": "Miami",
-                "budget": 1500,
+        result = extract_text_from_json(
+            {
+                "trip": {
+                    "destination": "Miami",
+                    "budget": 1500,
+                }
             }
-        })
+        )
         assert "trip" in result
         assert "destination" in result
         assert "Miami" in result
@@ -59,10 +61,12 @@ class TestContentExtraction:
         assert "gamma" in result
 
     def test_array_of_objects(self):
-        result = extract_text_from_json([
-            {"name": "Alice"},
-            {"name": "Bob"},
-        ])
+        result = extract_text_from_json(
+            [
+                {"name": "Alice"},
+                {"name": "Bob"},
+            ]
+        )
         assert "Alice" in result
         assert "Bob" in result
 
@@ -82,9 +86,7 @@ class TestContentExtraction:
         assert extract_text_from_json([]) == ""
 
     def test_deeply_nested(self):
-        result = extract_text_from_json({
-            "a": {"b": {"c": {"d": "deep_value"}}}
-        })
+        result = extract_text_from_json({"a": {"b": {"c": {"d": "deep_value"}}}})
         assert "deep_value" in result
         assert "a" in result
         assert "b" in result
@@ -151,7 +153,10 @@ class TestSearchService:
         assert result["total_results"] == 1
         assert "snippet" in result["results"][0]
         # Snippet should contain the match but not the full original value
-        assert "fox" in result["results"][0]["snippet"].lower() or "<mark>" in result["results"][0]["snippet"]
+        assert (
+            "fox" in result["results"][0]["snippet"].lower()
+            or "<mark>" in result["results"][0]["snippet"]
+        )
 
     def test_search_returns_metadata_fields(self, test_account):
         ns = test_account["namespace_id"]

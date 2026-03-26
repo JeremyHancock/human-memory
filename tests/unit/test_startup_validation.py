@@ -18,6 +18,7 @@ class TestStartupValidation:
             gen = main_module.lifespan(main_module.app)
             # Use asyncio to enter the context manager
             import asyncio
+
             asyncio.get_event_loop().run_until_complete(gen.__aenter__())
 
         assert exc_info.value.code == 1

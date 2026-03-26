@@ -94,7 +94,7 @@ class TestValidateToken:
         sig = parts[1]
         mid = len(sig) // 2
         flipped = sig[mid].swapcase() if sig[mid].isalpha() else ("A" if sig[mid] != "A" else "B")
-        tampered = parts[0] + "." + sig[:mid] + flipped + sig[mid + 1:]
+        tampered = parts[0] + "." + sig[:mid] + flipped + sig[mid + 1 :]
         with pytest.raises(pyjwt.InvalidTokenError):
             validate_token(tampered)
 

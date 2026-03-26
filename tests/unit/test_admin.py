@@ -41,6 +41,7 @@ class TestNamespaceFreeze:
     def test_set_writable_false_freezes(self, test_account):
         """Freezing a namespace sets writable to False."""
         from human_memory.services.namespace_service import set_namespace_writable
+
         ns_id = test_account["namespace_id"]
         result = set_namespace_writable(ns_id, False)
         assert result is not None
@@ -49,6 +50,7 @@ class TestNamespaceFreeze:
     def test_set_writable_true_thaws(self, test_account):
         """Thawing a frozen namespace restores writable."""
         from human_memory.services.namespace_service import set_namespace_writable
+
         ns_id = test_account["namespace_id"]
         set_namespace_writable(ns_id, False)
         result = set_namespace_writable(ns_id, True)
@@ -58,6 +60,7 @@ class TestNamespaceFreeze:
     def test_set_writable_nonexistent_namespace(self):
         """Setting writable on a nonexistent namespace returns None."""
         from human_memory.services.namespace_service import set_namespace_writable
+
         result = set_namespace_writable("ns_nonexistent", False)
         assert result is None
 
@@ -65,6 +68,7 @@ class TestNamespaceFreeze:
         """Storing to a frozen namespace raises MemoryOperationError."""
         from human_memory.services.namespace_service import set_namespace_writable
         from human_memory.services.memory_service import store, MemoryOperationError
+
         ns_id = test_account["namespace_id"]
         set_namespace_writable(ns_id, False)
         with pytest.raises(MemoryOperationError) as exc_info:

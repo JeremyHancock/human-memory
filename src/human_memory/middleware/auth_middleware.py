@@ -72,7 +72,10 @@ async def get_current_token_claims(
         if not ac_header.startswith("Bearer "):
             raise HTTPException(
                 status_code=401,
-                detail={"error": "artifact_missing", "detail": "Invalid X-AgentCafe-Authorization format"},
+                detail={
+                    "error": "artifact_missing",
+                    "detail": "Invalid X-AgentCafe-Authorization format",
+                },
             )
         artifact_jwt = ac_header[7:]
 
@@ -89,8 +92,8 @@ async def get_current_token_claims(
 
         # 5. Map to TokenClaims (downstream code unchanged)
         return TokenClaims(
-            iss=artifact_claims.iss,       # "agentcafe"
-            sub=artifact_claims.sub,       # namespace_id
+            iss=artifact_claims.iss,  # "agentcafe"
+            sub=artifact_claims.sub,  # namespace_id
             scopes=_map_ac_scopes(artifact_claims.scopes),
             exp=artifact_claims.exp,
             iat=artifact_claims.iat,
