@@ -21,6 +21,15 @@
         </div>
 
         <div class="form-group">
+            <label for="prefixes">Prefix Restrictions <span style="color: var(--text-muted);">(optional)</span></label>
+            <input type="text" id="prefixes" name="prefixes"
+                   placeholder="e.g., travel/, preferences/ (comma-separated)">
+            <small style="color: var(--text-muted); display: block; margin-top: 0.25rem;">
+                Restrict this token to keys under specific prefixes. Each must end with /. Leave empty for full access.
+            </small>
+        </div>
+
+        <div class="form-group">
             <label for="expires">Expires In</label>
             <select id="expires" name="expires_in_days">
                 <option value="30">30 days</option>
@@ -58,10 +67,20 @@ document.getElementById('create-token-form').addEventListener('submit', async (e
         return;
     }
 
+    const prefixesRaw = form.querySelector('#prefixes').value.trim();
+    const prefixes = prefixesRaw
+        ? prefixesRaw.split(',').map(p => p.trim()).filter(p => p.length > 0)
+        : null;
+
+    const body = { name, scopes, expires_in_days };
+    if (prefixes && prefixes.length > 0) {
+        body.prefixes = prefixes;
+    }
+
     const resp = await fetch('/api/tokens', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ name, scopes, expires_in_days }),
+        body: JSON.stringify(body),
     });
 
     if (!resp.ok) {

@@ -87,6 +87,22 @@ def test_pat(test_account):
 
 
 @pytest.fixture
+def prefix_scoped_pat(test_account):
+    """Create a PAT scoped to travel/ prefix with all scopes. Returns (token_str, jti, account)."""
+    from human_memory.services.token_service import create_pat
+
+    token_str, jti, expires_at = create_pat(
+        account_id=test_account["id"],
+        namespace_id=test_account["namespace_id"],
+        scopes=["memory:store", "memory:retrieve", "memory:list", "memory:search"],
+        name="prefix-scoped-token",
+        expires_in_days=30,
+        prefixes=["travel/"],
+    )
+    return token_str, jti, test_account
+
+
+@pytest.fixture
 def client():
     """FastAPI test client."""
     from human_memory.main import app

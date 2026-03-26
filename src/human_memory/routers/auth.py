@@ -117,6 +117,7 @@ async def create_pat(
             scopes=request.scopes,
             name=request.name,
             expires_in_days=request.expires_in_days,
+            prefixes=request.prefixes,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -126,6 +127,7 @@ async def create_pat(
         "jti": jti,
         "name": request.name,
         "scopes": request.scopes,
+        "prefixes": request.prefixes,
         "expires_at": expires_at,
     }
 

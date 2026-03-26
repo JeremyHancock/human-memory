@@ -143,6 +143,7 @@ def _dispatch_tool(name: str, arguments: dict, claims: TokenClaims) -> dict:
             if_revision=arguments.get("if_revision"),
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
 
     if name == "human_memory_retrieve":
@@ -151,6 +152,7 @@ def _dispatch_tool(name: str, arguments: dict, claims: TokenClaims) -> dict:
             key=arguments["key"],
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
 
     if name == "human_memory_list":
@@ -161,6 +163,7 @@ def _dispatch_tool(name: str, arguments: dict, claims: TokenClaims) -> dict:
             cursor=arguments.get("cursor"),
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
 
     if name == "human_memory_search":
@@ -170,6 +173,7 @@ def _dispatch_tool(name: str, arguments: dict, claims: TokenClaims) -> dict:
             limit=arguments.get("limit", 20),
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
 
     if name == "human_memory_briefing":
@@ -177,6 +181,7 @@ def _dispatch_tool(name: str, arguments: dict, claims: TokenClaims) -> dict:
             namespace_id=ns,
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
 
     raise MemoryOperationError("unknown_tool", f"Unknown tool: {name}", status_code=400)

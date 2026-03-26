@@ -131,3 +131,94 @@ class TestRevokeToken:
 
         pats_after = list_pats_for_account(account["id"])
         assert not any(p["jti"] == jti for p in pats_after)
+
+
+class TestPATPrefixes:
+    def test_create_with_prefixes(self, test_account):
+        token_str, jti, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="prefixed",
+            prefixes=["travel/", "work/"],
+        )
+        claims = validate_token(token_str)
+        assert claims.prefixes == ["travel/", "work/"]
+
+    def test_create_without_prefixes(self, test_account):
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="unprefixed",
+        )
+        claims = validate_token(token_str)
+        assert claims.prefixes is None
+
+    def test_validate_old_token_without_prefixes(self, test_pat):
+        token_str, _, _ = test_pat
+        claims = validate_token(token_str)
+        assert claims.prefixes is None
+
+    def test_invalid_prefix_no_trailing_slash(self, test_account):
+        with pytest.raises(ValueError, match="end with '/'"):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=["memory:store"],
+                name="bad",
+                prefixes=["travel"],
+            )
+
+    def test_invalid_prefix_empty_list(self, test_account):
+        with pytest.raises(ValueError, match="non-empty list"):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=["memory:store"],
+                name="bad",
+                prefixes=[],
+            )
+
+    def test_invalid_prefix_too_many(self, test_account):
+        with pytest.raises(ValueError, match="Maximum 20"):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=["memory:store"],
+                name="bad",
+                prefixes=[f"p{i}/" for i in range(21)],
+            )
+
+    def test_invalid_prefix_bad_chars(self, test_account):
+        with pytest.raises(ValueError, match="Invalid prefix"):
+            create_pat(
+                account_id=test_account["id"],
+                namespace_id=test_account["namespace_id"],
+                scopes=["memory:store"],
+                name="bad",
+                prefixes=["Travel/"],  # uppercase
+            )
+
+    def test_prefixes_in_pat_list(self, test_account):
+        create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="listed",
+            prefixes=["travel/"],
+        )
+        pats = list_pats_for_account(test_account["id"])
+        pat = next(p for p in pats if p["name"] == "listed")
+        assert pat["prefixes"] == ["travel/"]
+
+    def test_prefixes_sorted_in_jwt(self, test_account):
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="sorted",
+            prefixes=["work/", "travel/"],
+        )
+        claims = validate_token(token_str)
+        assert claims.prefixes == ["travel/", "work/"]

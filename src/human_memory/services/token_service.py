@@ -1,6 +1,7 @@
 """Personal Access Token creation, validation, and revocation (Step 3)."""
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -12,6 +13,7 @@ from human_memory.models.auth import TokenClaims
 from human_memory.utils.crypto import load_private_key, load_public_key
 
 VALID_SCOPES = {"memory:store", "memory:retrieve", "memory:list", "memory:search"}
+_PREFIX_PATTERN = re.compile(r"^[a-z0-9][a-z0-9/_-]*/$")
 
 _key_cache: dict[str, object] = {"private": None, "public": None}
 
@@ -28,12 +30,32 @@ def _get_public_key():
     return _key_cache["public"]
 
 
+def _validate_prefixes(prefixes: list[str] | None) -> None:
+    """Validate prefix restrictions for a PAT."""
+    if prefixes is None:
+        return
+    if not prefixes:
+        raise ValueError("prefixes must be None (no restriction) or a non-empty list")
+    if len(prefixes) > 20:
+        raise ValueError("Maximum 20 prefix restrictions per token")
+    for p in prefixes:
+        if not p.endswith("/"):
+            raise ValueError(f"Each prefix must end with '/': got '{p}'")
+        if len(p) < 2:
+            raise ValueError(f"Prefix too short: '{p}'")
+        if len(p) > 64:
+            raise ValueError(f"Prefix too long: '{p}' (max 64 chars)")
+        if not _PREFIX_PATTERN.match(p):
+            raise ValueError(f"Invalid prefix format: '{p}'")
+
+
 def create_pat(
     account_id: str,
     namespace_id: str,
     scopes: list[str],
     name: str,
     expires_in_days: int = 90,
+    prefixes: list[str] | None = None,
 ) -> tuple[str, str, str]:
     """Create a Personal Access Token.
 
@@ -46,6 +68,9 @@ def create_pat(
         raise ValueError(f"Invalid scopes: {invalid}. Valid: {VALID_SCOPES}")
     if not scopes:
         raise ValueError("At least one scope is required")
+
+    # Validate prefixes
+    _validate_prefixes(prefixes)
 
     # Validate TTL
     if expires_in_days < 1 or expires_in_days > settings.PAT_MAX_TTL_DAYS:
@@ -63,19 +88,23 @@ def create_pat(
         "iat": int(now.timestamp()),
         "jti": jti,
     }
+    if prefixes is not None:
+        claims["prefixes"] = sorted(prefixes)
 
     token_str = jwt.encode(claims, _get_private_key(), algorithm="RS256")
 
     expires_at_iso = exp.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    prefixes_json_str = json.dumps(sorted(prefixes)) if prefixes else None
 
     # Store PAT metadata (never the token value)
     conn = get_connection()
     try:
         conn.execute(
             """INSERT INTO personal_access_tokens
-               (jti, account_id, name, scopes_json, expires_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (jti, account_id, name, json.dumps(sorted(scopes)), expires_at_iso),
+               (jti, account_id, name, scopes_json, prefixes_json, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (jti, account_id, name, json.dumps(sorted(scopes)), prefixes_json_str, expires_at_iso),
         )
         conn.commit()
     finally:
@@ -129,6 +158,7 @@ def validate_token(token_str: str) -> TokenClaims:
         exp=payload["exp"],
         iat=payload["iat"],
         jti=payload["jti"],
+        prefixes=payload.get("prefixes"),
     )
 
 
@@ -164,7 +194,7 @@ def list_pats_for_account(account_id: str) -> list[dict]:
     conn = get_connection()
     try:
         rows = conn.execute(
-            """SELECT jti, name, scopes_json, created_at, expires_at, last_used_at
+            """SELECT jti, name, scopes_json, prefixes_json, created_at, expires_at, last_used_at
                FROM personal_access_tokens
                WHERE account_id = ?
                ORDER BY created_at DESC""",
@@ -175,6 +205,7 @@ def list_pats_for_account(account_id: str) -> list[dict]:
                 "jti": row["jti"],
                 "name": row["name"],
                 "scopes": json.loads(row["scopes_json"]),
+                "prefixes": json.loads(row["prefixes_json"]) if row["prefixes_json"] else None,
                 "created_at": row["created_at"],
                 "expires_at": row["expires_at"],
                 "last_used_at": row["last_used_at"],

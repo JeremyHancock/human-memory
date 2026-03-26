@@ -35,6 +35,7 @@ async def store(
             if_revision=request.if_revision,
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
         return result
     except MemoryOperationError as e:
@@ -58,6 +59,7 @@ async def retrieve(
             key=request.key,
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
         return result
     except MemoryOperationError as e:
@@ -83,6 +85,7 @@ async def list_keys(
             cursor=request.cursor,
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
         return result
     except MemoryOperationError as e:
@@ -107,6 +110,7 @@ async def search(
             limit=request.limit,
             issuer_id=claims.iss,
             token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
         )
         return result
     except MemoryOperationError as e:
@@ -127,5 +131,6 @@ async def get_briefing(
         namespace_id=claims.sub,
         issuer_id=claims.iss,
         token_jti=claims.jti,
+        allowed_prefixes=claims.prefixes,
     )
     return result

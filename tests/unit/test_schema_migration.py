@@ -37,12 +37,23 @@ def test_migration_creates_revoked_consent_refs():
         conn.close()
 
 
-def test_migration_records_version_2():
-    """Schema version should be 2 after migration."""
+def test_migration_records_latest_version():
+    """Schema version should be 3 after all migrations."""
     conn = get_connection()
     try:
         row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-        assert row[0] == 2
+        assert row[0] == 3
+    finally:
+        conn.close()
+
+
+def test_migration_v3_adds_prefixes_json_column():
+    """Migration v3 adds prefixes_json column to personal_access_tokens."""
+    conn = get_connection()
+    try:
+        cols = conn.execute("PRAGMA table_info(personal_access_tokens)").fetchall()
+        col_names = {c["name"] for c in cols}
+        assert "prefixes_json" in col_names
     finally:
         conn.close()
 

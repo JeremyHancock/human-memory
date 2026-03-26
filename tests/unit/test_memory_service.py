@@ -229,3 +229,102 @@ class TestNamespaceIsolation:
 
         result = list_keys(acct2["namespace_id"])
         assert result["total_count"] == 0
+
+
+class TestPrefixScoping:
+    """Test prefix enforcement on store and retrieve."""
+
+    def test_store_allowed_prefix(self, test_account):
+        result = store(
+            test_account["namespace_id"],
+            "travel/plan",
+            {"x": 1},
+            allowed_prefixes=["travel/"],
+        )
+        assert result["status"] == "stored"
+
+    def test_store_disallowed_prefix(self, test_account):
+        with pytest.raises(MemoryOperationError) as exc_info:
+            store(
+                test_account["namespace_id"],
+                "secret/plan",
+                {"x": 1},
+                allowed_prefixes=["travel/"],
+            )
+        assert exc_info.value.error_code == "prefix_not_allowed"
+        assert exc_info.value.status_code == 403
+
+    def test_retrieve_allowed_prefix(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1})
+        result = retrieve(ns, "travel/plan", allowed_prefixes=["travel/"])
+        assert result["found"] is True
+
+    def test_retrieve_disallowed_prefix(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "secret/plan", {"x": 1})
+        with pytest.raises(MemoryOperationError) as exc_info:
+            retrieve(ns, "secret/plan", allowed_prefixes=["travel/"])
+        assert exc_info.value.error_code == "prefix_not_allowed"
+
+    def test_no_prefixes_allows_all(self, test_account):
+        ns = test_account["namespace_id"]
+        result = store(ns, "anything/here", {"x": 1}, allowed_prefixes=None)
+        assert result["status"] == "stored"
+
+    def test_multiple_prefixes(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1}, allowed_prefixes=["travel/", "work/"])
+        store(ns, "work/tasks", {"x": 2}, allowed_prefixes=["travel/", "work/"])
+        with pytest.raises(MemoryOperationError):
+            store(ns, "secret/plan", {"x": 3}, allowed_prefixes=["travel/", "work/"])
+
+
+class TestListPrefixFiltering:
+    """Test silent prefix filtering on list."""
+
+    def test_list_filtered_by_token_prefixes(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1})
+        store(ns, "work/tasks", {"x": 2})
+        store(ns, "secret/plan", {"x": 3})
+
+        result = list_keys(ns, allowed_prefixes=["travel/"])
+        assert result["total_count"] == 1
+        assert result["keys"][0]["key"] == "travel/plan"
+
+    def test_list_total_count_reflects_filtering(self, test_account):
+        ns = test_account["namespace_id"]
+        for i in range(5):
+            store(ns, f"travel/doc{i}", {"i": i})
+        store(ns, "work/tasks", {"x": 1})
+
+        result = list_keys(ns, allowed_prefixes=["travel/"])
+        assert result["total_count"] == 5
+
+    def test_list_caller_prefix_intersects_token_prefix(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1})
+        store(ns, "work/tasks", {"x": 2})
+
+        # Caller asks for travel/ which is within token's allowed prefixes
+        result = list_keys(ns, prefix="travel/", allowed_prefixes=["travel/", "work/"])
+        assert result["total_count"] == 1
+        assert result["keys"][0]["key"] == "travel/plan"
+
+    def test_list_caller_prefix_outside_token_prefix(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "secret/plan", {"x": 1})
+
+        # Caller asks for secret/ but token only allows travel/
+        result = list_keys(ns, prefix="secret/", allowed_prefixes=["travel/"])
+        assert result["total_count"] == 0
+        assert result["keys"] == []
+
+    def test_list_no_prefixes_returns_all(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"x": 1})
+        store(ns, "work/tasks", {"x": 2})
+
+        result = list_keys(ns, allowed_prefixes=None)
+        assert result["total_count"] == 2
