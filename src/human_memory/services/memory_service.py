@@ -497,6 +497,75 @@ def delete_key(namespace_id: str, key: str) -> bool:
     return True
 
 
+def delete_by_prefix(namespace_id: str, prefix: str | None = None) -> int:
+    """Delete all keys matching prefix (or all keys if prefix is None). Returns count deleted.
+
+    Human-only bulk operation, used by the dashboard browse UI.
+    """
+    if not namespace_service.check_writable(namespace_id):
+        raise MemoryOperationError(
+            "namespace_frozen", "Namespace is frozen for migration", status_code=503
+        )
+
+    conn = get_connection()
+    try:
+        # Find all matching rows
+        if prefix is None:
+            rows = conn.execute(
+                "SELECT rowid, key, size_bytes FROM memory_entries WHERE namespace_id = ?",
+                (namespace_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT rowid, key, size_bytes FROM memory_entries WHERE namespace_id = ? AND key LIKE ?",
+                (namespace_id, prefix + "%"),
+            ).fetchall()
+
+        if not rows:
+            return 0
+
+        total_bytes = sum(r["size_bytes"] for r in rows)
+        count = len(rows)
+        rowids = [r["rowid"] for r in rows]
+
+        # Delete from FTS index
+        placeholders = ",".join("?" * len(rowids))
+        conn.execute(f"DELETE FROM memory_fts WHERE rowid IN ({placeholders})", rowids)
+
+        # Delete from memory_entries
+        if prefix is None:
+            conn.execute(
+                "DELETE FROM memory_entries WHERE namespace_id = ?",
+                (namespace_id,),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM memory_entries WHERE namespace_id = ? AND key LIKE ?",
+                (namespace_id, prefix + "%"),
+            )
+
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Update namespace stats
+    namespace_service.update_namespace_stats(
+        namespace_id, bytes_delta=-total_bytes, count_delta=-count
+    )
+
+    # Audit as a single bulk operation
+    audit_service.log_operation(
+        issuer_id="human-memory",
+        operation="bulk_delete",
+        namespace_id=namespace_id,
+        key=prefix or "*",
+        size_bytes=total_bytes,
+        result="success",
+    )
+
+    return count
+
+
 def search(
     namespace_id: str,
     query: str,

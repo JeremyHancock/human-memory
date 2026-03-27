@@ -8,6 +8,7 @@ from human_memory.services.memory_service import (
     retrieve,
     list_keys,
     delete_key,
+    delete_by_prefix,
 )
 
 
@@ -328,3 +329,97 @@ class TestListPrefixFiltering:
 
         result = list_keys(ns, allowed_prefixes=None)
         assert result["total_count"] == 2
+
+
+class TestBulkDelete:
+    """Tests for delete_by_prefix() — bulk delete by key prefix."""
+
+    def test_delete_by_prefix_deletes_matching(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/tokyo/flights", {"airline": "JAL"})
+        store(ns, "travel/tokyo/food", {"ramen": True})
+        store(ns, "travel/tokyo/budget", {"total": 3000})
+        store(ns, "work/project-a/notes", {"status": "active"})
+
+        count = delete_by_prefix(ns, "travel/tokyo/")
+        assert count == 3
+
+        # Work doc should remain
+        result = retrieve(ns, "work/project-a/notes")
+        assert result["found"] is True
+
+        # Tokyo docs should be gone
+        result = retrieve(ns, "travel/tokyo/flights")
+        assert result["found"] is False
+
+    def test_delete_by_prefix_deindexes_fts(self, test_account):
+        from human_memory.services.memory_service import search
+
+        ns = test_account["namespace_id"]
+        store(ns, "travel/tokyo/food", {"cuisine": "incredible sushi restaurants"})
+        delete_by_prefix(ns, "travel/tokyo/")
+
+        result = search(ns, "sushi")
+        assert result["total_results"] == 0
+
+    def test_delete_by_prefix_updates_stats(self, test_account):
+        from human_memory.services import namespace_service
+
+        ns = test_account["namespace_id"]
+        store(ns, "test/bulk-a/doc1", {"data": "a"})
+        store(ns, "test/bulk-a/doc2", {"data": "b"})
+        store(ns, "test/bulk-b/doc1", {"data": "c"})
+
+        before = namespace_service.get_namespace_usage(ns)
+        delete_by_prefix(ns, "test/bulk-a/")
+        after = namespace_service.get_namespace_usage(ns)
+
+        assert after["document_count"] == before["document_count"] - 2
+
+    def test_delete_by_prefix_audit_logged(self, test_account):
+        from human_memory.services import audit_service
+
+        ns = test_account["namespace_id"]
+        store(ns, "test/audit/doc1", {"v": 1})
+        store(ns, "test/audit/doc2", {"v": 2})
+        delete_by_prefix(ns, "test/audit/")
+
+        log = audit_service.get_audit_log(ns, limit=10)
+        bulk_entries = [e for e in log["entries"] if e["operation"] == "bulk_delete"]
+        assert len(bulk_entries) >= 1
+        assert bulk_entries[0]["key"] == "test/audit/"
+
+    def test_delete_by_prefix_frozen_namespace(self, test_account):
+        from human_memory.services import namespace_service
+
+        ns = test_account["namespace_id"]
+        store(ns, "test/freeze/doc", {"v": 1})
+        namespace_service.set_namespace_writable(ns, writable=False)
+        try:
+            with pytest.raises(MemoryOperationError) as exc_info:
+                delete_by_prefix(ns, "test/freeze/")
+            assert exc_info.value.error_code == "namespace_frozen"
+        finally:
+            namespace_service.set_namespace_writable(ns, writable=True)
+
+    def test_delete_by_prefix_no_matches(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/keep/doc", {"v": 1})
+        count = delete_by_prefix(ns, "nonexistent/prefix/")
+        assert count == 0
+
+        # Original doc unaffected
+        result = retrieve(ns, "test/keep/doc")
+        assert result["found"] is True
+
+    def test_delete_all(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "alpha/doc", {"v": 1})
+        store(ns, "beta/doc", {"v": 2})
+        store(ns, "gamma/doc", {"v": 3})
+
+        count = delete_by_prefix(ns, prefix=None)
+        assert count == 3
+
+        result = list_keys(ns)
+        assert result["total_count"] == 0

@@ -175,6 +175,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 
 ## What's Deferred (Don't Build This)
 
+- **Human-proof login (critical roadmap item)** — Current magic-link auth is email-based, which agents can bypass in dev mode and potentially in production (browser automation, email API access). Dashboard destructive operations (delete, bulk delete) rely on "human-only" as a security invariant, but it's enforced by convention, not proof. Replace with physical-world proof of humanity: WebAuthn/passkeys (device-bound), biometric, or hardware key. Username/password is not an option — it's the wrong direction as agents become more capable. This is the long-term answer to "what makes delete human-only?"
 - Agent-facing delete endpoint (Phase 3)
 - Account linking / namespace merging (Phase 3)
 - Namespace migration / wipe (Phase 3)

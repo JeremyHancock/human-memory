@@ -670,3 +670,69 @@ class TestPrefixScopingHTTP:
         data = r.json()
         assert data["prefixes"] == ["travel/"]
         assert "token" in data
+
+
+class TestBulkDeleteHTTP:
+    """Integration tests for bulk delete from dashboard browse UI."""
+
+    def _dashboard_client(self, account):
+        """Create a test client with a valid dashboard session cookie."""
+        from human_memory.services.account_service import create_session
+        from fastapi.testclient import TestClient
+        from human_memory.main import app
+
+        session = create_session(account["id"])
+        client = TestClient(app)
+        client.cookies.set("hm_session", session["session_id"])
+        return client
+
+    def test_bulk_delete_with_prefix(self, test_account, authed_client):
+        client, account = authed_client
+
+        # Store docs via API
+        client.post("/memory/store", json={"key": "travel/tokyo/flights", "value": {"v": 1}})
+        client.post("/memory/store", json={"key": "travel/tokyo/food", "value": {"v": 2}})
+        client.post("/memory/store", json={"key": "work/notes", "value": {"v": 3}})
+
+        # Bulk delete via dashboard
+        dc = self._dashboard_client(account)
+        r = dc.post(
+            "/dashboard/browse/delete",
+            data={"prefix": "travel/tokyo/"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert "deleted=2" in r.headers["location"]
+
+        # Verify travel docs gone, work doc remains
+        r = client.post("/memory/retrieve", json={"key": "travel/tokyo/flights"})
+        assert r.json()["found"] is False
+        r = client.post("/memory/retrieve", json={"key": "work/notes"})
+        assert r.json()["found"] is True
+
+    def test_bulk_delete_all(self, test_account, authed_client):
+        client, account = authed_client
+
+        client.post("/memory/store", json={"key": "aaa/doc", "value": {"v": 1}})
+        client.post("/memory/store", json={"key": "bbb/doc", "value": {"v": 2}})
+
+        dc = self._dashboard_client(account)
+        r = dc.post(
+            "/dashboard/browse/delete",
+            data={"delete_all": "true"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert "deleted=2" in r.headers["location"]
+
+        r = client.post("/memory/list", json={})
+        assert r.json()["total_count"] == 0
+
+    def test_bulk_delete_requires_session(self, client):
+        r = client.post(
+            "/dashboard/browse/delete",
+            data={"prefix": "test/"},
+            follow_redirects=False,
+        )
+        # Should redirect to login (302)
+        assert r.status_code == 302
