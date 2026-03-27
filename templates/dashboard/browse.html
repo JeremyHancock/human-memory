@@ -3,6 +3,12 @@
 {% block content %}
 <h1>Browse Keys</h1>
 
+{% if deleted_count is not none %}
+<div style="background: var(--bg-card); border-left: 3px solid #4caf50; padding: 0.75rem 1rem; margin-bottom: 1rem; font-size: 0.9rem;">
+    Deleted {{ deleted_count }} document{{ 's' if deleted_count != 1 else '' }}.
+</div>
+{% endif %}
+
 <form class="filter-bar" method="get" action="/dashboard/browse">
     <input type="text" name="prefix" value="{{ current_prefix }}" placeholder="Filter by prefix (e.g. travel/)">
     <button type="submit" class="btn btn-primary btn-sm">Filter</button>
@@ -11,9 +17,26 @@
     {% endif %}
 </form>
 
-<p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1rem;">
-    {{ total_count }} document{{ 's' if total_count != 1 else '' }}{% if current_prefix %} matching <code>{{ current_prefix }}*</code>{% endif %}
-</p>
+<div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+    <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">
+        {{ total_count }} document{{ 's' if total_count != 1 else '' }}{% if current_prefix %} matching <code>{{ current_prefix }}*</code>{% endif %}
+    </p>
+    {% if total_count > 0 %}
+        {% if current_prefix %}
+        <form method="post" action="/dashboard/browse/delete"
+              onsubmit="return confirm('Permanently delete {{ total_count }} document{{ \'s\' if total_count != 1 else \'\' }} matching \'{{ current_prefix }}*\'? This cannot be undone.')">
+            <input type="hidden" name="prefix" value="{{ current_prefix }}">
+            <button type="submit" class="btn btn-danger btn-sm">Delete {{ total_count }} matching</button>
+        </form>
+        {% else %}
+        <form method="post" action="/dashboard/browse/delete"
+              onsubmit="return confirm('Permanently delete ALL {{ total_count }} document{{ \'s\' if total_count != 1 else \'\' }}? This cannot be undone.')">
+            <input type="hidden" name="delete_all" value="true">
+            <button type="submit" class="btn btn-danger btn-sm">Delete all {{ total_count }}</button>
+        </form>
+        {% endif %}
+    {% endif %}
+</div>
 
 {% if keys %}
 <div class="card">

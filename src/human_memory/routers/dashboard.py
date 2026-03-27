@@ -67,6 +67,7 @@ async def browse(
     request: Request,
     prefix: str = Query("", alias="prefix"),
     cursor: str | None = Query(None),
+    deleted: int | None = Query(None),
     account=Depends(_require_session),
 ):
     """Browse keys by prefix."""
@@ -85,6 +86,7 @@ async def browse(
             "next_cursor": result["next_cursor"],
             "total_count": result["total_count"],
             "current_prefix": prefix,
+            "deleted_count": deleted,
         },
     )
 
@@ -120,6 +122,23 @@ async def delete_document(key: str, account=Depends(_require_session)):
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
     return RedirectResponse(url="/dashboard/browse", status_code=303)
+
+
+@router.post("/browse/delete")
+async def bulk_delete(request: Request, account=Depends(_require_session)):
+    """Bulk delete documents by prefix or all (human-only)."""
+    form = await request.form()
+    prefix = form.get("prefix", "").strip()
+    delete_all = form.get("delete_all", "")
+
+    if delete_all:
+        count = memory_service.delete_by_prefix(account["namespace_id"], prefix=None)
+    elif prefix:
+        count = memory_service.delete_by_prefix(account["namespace_id"], prefix=prefix)
+    else:
+        return RedirectResponse(url="/dashboard/browse", status_code=303)
+
+    return RedirectResponse(url=f"/dashboard/browse?deleted={count}", status_code=303)
 
 
 @router.get("/tokens", response_class=HTMLResponse)
