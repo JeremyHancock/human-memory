@@ -736,3 +736,24 @@ class TestBulkDeleteHTTP:
         )
         # Should redirect to login (302)
         assert r.status_code == 302
+
+    def test_browse_page_renders_with_data(self, test_account, authed_client):
+        """Browse page should render without template errors (catches Jinja2 syntax issues)."""
+        client, account = authed_client
+        client.post("/memory/store", json={"key": "test/doc", "value": {"v": 1}})
+
+        dc = self._dashboard_client(account)
+        # Unfiltered browse
+        r = dc.get("/dashboard/browse")
+        assert r.status_code == 200
+        assert "test/doc" in r.text
+
+        # Filtered browse (exercises the delete button with prefix)
+        r = dc.get("/dashboard/browse?prefix=test/")
+        assert r.status_code == 200
+        assert "Delete" in r.text
+
+        # With deleted_count banner
+        r = dc.get("/dashboard/browse?deleted=3")
+        assert r.status_code == 200
+        assert "Deleted 3" in r.text
