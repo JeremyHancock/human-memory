@@ -588,9 +588,16 @@ def search(
     if limit > 200:
         limit = 200
 
+    # Sanitize query for FTS5: quote each token so special characters
+    # (hyphens, colons, etc.) are treated as literals, not operators.
+    sanitized_tokens = []
+    for token in query.strip().split():
+        sanitized_tokens.append('"' + token.replace('"', '""') + '"')
+    fts_query = " ".join(sanitized_tokens)
+
     conn = get_connection()
     try:
-        search_params: list = [query, namespace_id]
+        search_params: list = [fts_query, namespace_id]
         prefix_filter = _build_prefix_filter_sql(
             allowed_prefixes, search_params, key_column="me.key"
         )

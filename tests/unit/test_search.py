@@ -204,6 +204,28 @@ class TestSearchService:
         assert result["total_results"] == 0
         assert result["results"] == []
 
+    def test_search_hyphenated_terms(self, test_account):
+        """Hyphenated queries should not cause FTS5 syntax errors."""
+        ns = test_account["namespace_id"]
+        store(ns, "testing/s4-multi/doc", {"content": "s4-multi agent-a results"})
+        result = search(ns, "s4-multi")
+        assert result["total_results"] == 1
+
+    def test_search_special_characters_safe(self, test_account):
+        """Queries with FTS5 operators should be treated as literals."""
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "agent-a AND agent-b OR agent-c"})
+        # These would be FTS5 operators if not sanitized
+        result = search(ns, "agent-a")
+        assert result["total_results"] == 1
+
+    def test_search_quoted_terms(self, test_account):
+        """Queries containing double quotes should not break FTS5."""
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": 'He said "hello world" to everyone'})
+        result = search(ns, '"hello"')
+        assert result["total_results"] == 1
+
     def test_search_respects_limit(self, test_account):
         ns = test_account["namespace_id"]
         for i in range(10):
