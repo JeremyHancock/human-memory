@@ -29,8 +29,10 @@ class TestReplayGuard:
         # Simulate time passing beyond TTL (both monotonic and wall clock)
         future_mono = time.monotonic() + 61
         future_wall = time.time() + 61
-        with patch.object(time, "monotonic", return_value=future_mono), \
-             patch.object(time, "time", return_value=future_wall):
+        with (
+            patch.object(time, "monotonic", return_value=future_mono),
+            patch.object(time, "time", return_value=future_wall),
+        ):
             assert guard.check_and_record("jti_exp") is True
 
     def test_prune_removes_expired_entries(self):

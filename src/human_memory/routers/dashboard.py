@@ -45,7 +45,6 @@ def _get_csrf_token(session_id: str | None = Cookie(None, alias="hm_session")) -
     return generate_csrf_token(session_id)
 
 
-
 @router.get("", response_class=HTMLResponse)
 async def overview(request: Request, account=Depends(_require_session)):
     """Dashboard overview: usage stats, active PATs, recent activity."""

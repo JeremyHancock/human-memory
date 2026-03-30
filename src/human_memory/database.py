@@ -140,9 +140,7 @@ def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
 def _migrate_v3_to_v4(conn: sqlite3.Connection) -> None:
     """Add audit_log.seq column for reliable pagination and replay_jti table."""
     # 1. Add seq column to audit_log if not present
-    columns = {
-        row[1] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()
-    }
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
     if "seq" not in columns:
         conn.execute("ALTER TABLE audit_log ADD COLUMN seq INTEGER")
 
