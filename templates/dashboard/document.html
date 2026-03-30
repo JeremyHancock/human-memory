@@ -38,6 +38,7 @@
     <a href="/dashboard/browse" class="btn btn-sm" style="color: var(--text-muted);">← Back to browse</a>
     <form method="post" action="/dashboard/document/{{ key }}/delete"
           onsubmit="return confirm('Permanently delete {{ key }}? This cannot be undone.')">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-danger btn-sm">Delete</button>
     </form>
 </div>

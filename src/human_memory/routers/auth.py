@@ -1,5 +1,7 @@
 """Auth routes: magic link login/signup, session management, PAT CRUD (Steps 8–9)."""
 
+import logging
+
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -8,6 +10,9 @@ from human_memory.config import settings
 from human_memory.models.auth import LoginRequest, PATCreateRequest
 from human_memory.services import account_service, token_service
 from human_memory.services.email_service import is_smtp_configured, send_magic_link_email
+from human_memory.utils.csrf import verify_csrf
+
+logger = logging.getLogger(__name__)
 
 templates = Jinja2Templates(directory="templates")
 
@@ -58,7 +63,18 @@ async def login(request: LoginRequest):
                 detail="Email delivery failed. Please try again in a moment.",
             )
     else:
-        # Dev mode: return the link directly when SMTP is not configured
+        # SMTP not configured — fail closed in production
+        if settings.BASE_URL.startswith("https"):
+            logger.critical(
+                "SMTP not configured but BASE_URL is HTTPS (%s). "
+                "Cannot send magic link. Returning 503.",
+                settings.BASE_URL,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Email delivery is not configured. Contact the administrator.",
+            )
+        # Dev mode only: return the link directly
         response["_dev_link"] = magic_link
 
     return response
@@ -91,7 +107,7 @@ async def verify_magic_link(token: str):
     return response
 
 
-@router.post("/auth/logout")
+@router.post("/auth/logout", dependencies=[Depends(verify_csrf)])
 async def logout(session_id: str | None = Cookie(None, alias="hm_session")):
     """Clear session cookie and delete session."""
     if session_id:
@@ -104,7 +120,7 @@ async def logout(session_id: str | None = Cookie(None, alias="hm_session")):
 # --- PAT Management (API) ---
 
 
-@router.post("/api/tokens")
+@router.post("/api/tokens", dependencies=[Depends(verify_csrf)])
 async def create_pat(
     request: PATCreateRequest,
     account=Depends(_require_session),
@@ -139,7 +155,7 @@ async def list_pats(account=Depends(_require_session)):
     return {"tokens": pats}
 
 
-@router.post("/api/tokens/{jti}/revoke")
+@router.post("/api/tokens/{jti}/revoke", dependencies=[Depends(verify_csrf)])
 async def revoke_pat(jti: str, account=Depends(_require_session)):
     """Revoke a PAT by its jti."""
     # Verify the PAT belongs to this account

@@ -38,6 +38,8 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(ts, "settings", new_settings)
     ts._key_cache["private"] = None
     ts._key_cache["public"] = None
+    with ts._last_used_lock:
+        ts._last_used_buffer.clear()
 
     import human_memory.main as main_mod
 

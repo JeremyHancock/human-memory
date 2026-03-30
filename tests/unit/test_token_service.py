@@ -99,8 +99,11 @@ class TestValidateToken:
             validate_token(tampered)
 
     def test_updates_last_used(self, test_pat):
+        from human_memory.services.token_service import flush_last_used
+
         token_str, jti, account = test_pat
         validate_token(token_str)
+        flush_last_used()  # Flush the batched buffer
         pats = list_pats_for_account(account["id"])
         pat = next(p for p in pats if p["jti"] == jti)
         assert pat["last_used_at"] is not None

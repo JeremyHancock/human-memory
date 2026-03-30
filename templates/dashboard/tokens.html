@@ -45,6 +45,7 @@
                 <td>
                     <form method="post" action="/api/tokens/{{ token.jti }}/revoke"
                           onsubmit="return confirm('Revoke token {{ token.name }}? Any agent using this token will lose access immediately.')">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
                     </form>
                 </td>

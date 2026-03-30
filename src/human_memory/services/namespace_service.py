@@ -1,5 +1,7 @@
 """Namespace status and quota enforcement (Step 5 support)."""
 
+import sqlite3
+
 from human_memory.config import settings
 from human_memory.database import get_connection
 
@@ -87,9 +89,16 @@ def update_namespace_stats(
     namespace_id: str,
     bytes_delta: int,
     count_delta: int,
+    conn: sqlite3.Connection | None = None,
 ) -> None:
-    """Update namespace usage stats after a store or delete."""
-    conn = get_connection()
+    """Update namespace usage stats after a store or delete.
+
+    If conn is provided, uses it without committing (caller manages transaction).
+    If conn is None, creates and commits its own connection.
+    """
+    own_conn = conn is None
+    if own_conn:
+        conn = get_connection()
     try:
         conn.execute(
             """UPDATE namespace_status
@@ -99,9 +108,11 @@ def update_namespace_stats(
                WHERE namespace_id = ?""",
             (bytes_delta, count_delta, namespace_id),
         )
-        conn.commit()
+        if own_conn:
+            conn.commit()
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 def get_namespace_usage(namespace_id: str) -> dict:

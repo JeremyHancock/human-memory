@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS namespace_status (
 CREATE TABLE IF NOT EXISTS audit_log (
     id TEXT PRIMARY KEY,
     timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    seq INTEGER,
     issuer_id TEXT NOT NULL,
     operation TEXT NOT NULL,
     namespace_id TEXT NOT NULL,
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     token_jti TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_namespace ON audit_log(namespace_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_audit_namespace_seq ON audit_log(namespace_id, seq DESC);
 
 CREATE TABLE IF NOT EXISTS revoked_tokens (
     jti TEXT PRIMARY KEY,
@@ -84,6 +86,11 @@ CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
     key, value_text, metadata_text
+);
+
+CREATE TABLE IF NOT EXISTS replay_jti (
+    jti TEXT PRIMARY KEY,
+    expires_at REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -130,9 +137,41 @@ def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_v3_to_v4(conn: sqlite3.Connection) -> None:
+    """Add audit_log.seq column for reliable pagination and replay_jti table."""
+    # 1. Add seq column to audit_log if not present
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
+    if "seq" not in columns:
+        conn.execute("ALTER TABLE audit_log ADD COLUMN seq INTEGER")
+
+    # 2. Backfill seq for existing rows ordered by timestamp then id
+    conn.execute("""
+        UPDATE audit_log SET seq = (
+            SELECT COUNT(*)
+            FROM audit_log a2
+            WHERE a2.timestamp < audit_log.timestamp
+               OR (a2.timestamp = audit_log.timestamp AND a2.id <= audit_log.id)
+        )
+    """)
+
+    # 3. Create index for seq-based pagination
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_audit_namespace_seq ON audit_log(namespace_id, seq DESC)"
+    )
+
+    # 4. Create replay_jti table for persistent replay guard
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS replay_jti (
+            jti TEXT PRIMARY KEY,
+            expires_at REAL NOT NULL
+        )
+    """)
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
     (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
     (3, "PAT prefix scoping", _migrate_v2_to_v3),
+    (4, "Audit seq column and replay guard persistence", _migrate_v3_to_v4),
 ]
 
 

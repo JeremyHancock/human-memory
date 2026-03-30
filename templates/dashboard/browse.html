@@ -25,12 +25,14 @@
         {% if current_prefix %}
         <form method="post" action="/dashboard/browse/delete"
               onsubmit="return confirm('Permanently delete {{ total_count }} document{{ "s" if total_count != 1 else "" }} matching {{ current_prefix }}*? This cannot be undone.')">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="prefix" value="{{ current_prefix }}">
             <button type="submit" class="btn btn-danger btn-sm">Delete {{ total_count }} matching</button>
         </form>
         {% else %}
         <form method="post" action="/dashboard/browse/delete"
               onsubmit="return confirm('Permanently delete ALL {{ total_count }} document{{ "s" if total_count != 1 else "" }}? This cannot be undone.')">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="delete_all" value="true">
             <button type="submit" class="btn btn-danger btn-sm">Delete all {{ total_count }}</button>
         </form>

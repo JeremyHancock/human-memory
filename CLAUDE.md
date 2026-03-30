@@ -16,6 +16,12 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **PAT Prefix Scoping: Complete.** Tokens can carry optional `prefixes` array restricting access to specific key prefixes. store/retrieve reject with 403; list/search/briefing silently filter. Schema v3 migration. 329 tests passing.
 
+**Agent User Testing: Complete (S1-S7).** 7 scenarios testing agent behavior with HM. Results in `docs/agent-user-testing-results.md`. Key finding from S7: sub-agents adopt HM organically from CLAUDE.md; credential delegation is inherent and invisible to orchestrators.
+
+**Adversarial Review: Complete.** Three-reviewer beneficial adversarial review with cross-examination. Report: `docs/adversarial-review-2026-03-28.md`. Surfaced 3 existential concerns, 21 prioritized recommendations.
+
+**Active Roadmap: `docs/action-plan-2026-03-28.md`.** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. **Start here for what to work on next.**
+
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
 - **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
@@ -116,6 +122,9 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `src/human_memory/routers/integration.py` | AC integration endpoints (account lifecycle, revocation) |
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
 | `docs/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
+| `docs/action-plan-2026-03-28.md` | **Active roadmap** — 6-phase plan, 44 items. Start here for what to build next |
+| `docs/adversarial-review-2026-03-28.md` | Adversarial review — 3 existential concerns, 21 recommendations, cross-examination |
+| `docs/agent-user-testing-results.md` | Agent user testing — 7 scenarios (S1-S7), cross-scenario findings, agent feedback |
 
 ## Files to Skip
 
@@ -128,6 +137,9 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `docs/reviews/round7/` | Adversarial review, resolved and folded into v2 |
 | `docs/reviews/round8/` | Decision-forcing round. Key decisions extracted into "Design Decisions" section above. |
 | `docs/reviews/round9/` | Passport contract — paused, waiting on AC design. Key constraint: AC defines integration, not HM. |
+| `docs/implementation-plan.md` | **Stale.** Phase 1 implementation plan (2026-03-14). Superseded by `docs/action-plan-2026-03-28.md`. |
+| `docs/phase-1.5-plan.md` | **Stale.** Phase 1.5 plan — all steps complete. Historical reference only. |
+| `docs/agent-user-testing-plan.md` | Test plan for S1-S7 + red team. S1-S7 complete; R1-R3 remaining (scheduled for Phase 3 of action plan). |
 
 If you need the design spec, read `docs/design/human-memory-service-design-v2.md` sections 6 (API), 8 (Storage), and 9 (Keys). Skip the rest unless specifically asked.
 
@@ -169,21 +181,23 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 | Decision | Constraint |
 |----------|------------|
 | "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
-| Phase ordering | Phase 1 = standalone PAT service. Phase 1.5 = operational readiness (search, briefing, MCP, data safety, schema versioning, deployment guide). Phase 2 = AC integration. Phase 3+ = delete, second broker. |
-| Phase 1.5 scope | Steps 1–3 (search, briefing, MCP) delivered agent features. Steps 4–6 (data safety, schema versioning, deployment guide) deliver operational trust. Both are required for the "standalone service" label. Step 7 (observability) is optional. |
+| Phase ordering | Phases 1–2 complete. Current roadmap in `docs/action-plan-2026-03-28.md`: Trust Floor -> Agent UX -> Correctness -> Demand Validation -> Platform Readiness -> Scale. |
+| Adversarial review principle | Fix trust issues -> Validate demand -> Then build features. Do not build new features before Phase 4 (demand validation) of the action plan. |
 | Trust Lever Principle | Prefix scoping is a human-controlled trust lever, not a default restriction. Full namespace access for trusted agents is intentional — narrow scoping is for untrusted/single-purpose agents. Never assume minimal access is more correct than full access. |
 
 ## What's Deferred (Don't Build This)
 
-- **Human-proof login (critical roadmap item)** — Current magic-link auth is email-based, which agents can bypass in dev mode and potentially in production (browser automation, email API access). Dashboard destructive operations (delete, bulk delete) rely on "human-only" as a security invariant, but it's enforced by convention, not proof. Replace with physical-world proof of humanity: WebAuthn/passkeys (device-bound), biometric, or hardware key. Username/password is not an option — it's the wrong direction as agents become more capable. This is the long-term answer to "what makes delete human-only?"
-- Agent-facing delete endpoint (Phase 3)
-- Account linking / namespace merging (Phase 3)
-- Namespace migration / wipe (Phase 3)
-- Second broker integration (Phase 3)
-- WAL archiving to S3 (operational hardening)
-- PostgreSQL migration (Phase 4)
+All deferred items are now tracked in `docs/action-plan-2026-03-28.md` with specific phase assignments.
+
+- **Human-proof login** — WebAuthn/passkeys. Action plan Phase 5.1. Critical: adversarial review rated the current email-based auth as the #1 trust gap.
+- Agent-facing delete endpoint — Action plan Phase 6.2. Gated behind WebAuthn.
+- Account linking / namespace merging — Action plan Phase 6.3.
+- Namespace migration / wipe — Phase 6+.
+- Second broker integration — Action plan Phase 6.4.
+- WAL archiving to S3 — Action plan Phase 5.7.
+- PostgreSQL migration — Action plan Phase 6.1.
 - ~~Prefix scoping in tokens~~ **Done** — PATs support optional `prefixes` array (schema v3)
-- FTS5 external-content migration (current standalone table works but duplicates data; migrate to `content=memory_entries` with triggers)
+- FTS5 external-content migration — Action plan Phase 5.6.
 
 ## Test Structure
 
