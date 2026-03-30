@@ -127,6 +127,14 @@ class TestHealthEndpoint:
         data = resp.json()
         assert data["db_size_bytes"] > 0
 
+    def test_health_includes_email_configured(self, client):
+        """GET /health includes email_configured field."""
+        resp = client.get("/health")
+        data = resp.json()
+        assert "email_configured" in data
+        # Test env has no SMTP_PASSWORD set
+        assert data["email_configured"] is False
+
 
 class TestObservabilityCounters:
     """Test request counters exposed via /health."""

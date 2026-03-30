@@ -17,6 +17,7 @@
             <a href="/dashboard/audit">Audit</a>
             <a href="/dashboard/setup">Setup</a>
             <form method="post" action="/auth/logout" class="nav-logout">
+                <input type="hidden" name="_csrf_token" class="csrf-field" value="">
                 <button type="submit">Logout</button>
             </form>
         </div>
@@ -25,5 +26,22 @@
     <main class="container">
         {% block content %}{% endblock %}
     </main>
+    <script>
+    // Populate CSRF fields from hm_csrf cookie (for base template forms like logout)
+    (function() {
+        var match = document.cookie.match(/(?:^|;\s*)hm_csrf=([^;]+)/);
+        if (match) {
+            var fields = document.querySelectorAll('.csrf-field');
+            for (var i = 0; i < fields.length; i++) {
+                fields[i].value = match[1];
+            }
+        }
+    })();
+    // Helper: get CSRF token from cookie for fetch-based JS
+    function getCsrfToken() {
+        var match = document.cookie.match(/(?:^|;\s*)hm_csrf=([^;]+)/);
+        return match ? match[1] : '';
+    }
+    </script>
 </body>
 </html>

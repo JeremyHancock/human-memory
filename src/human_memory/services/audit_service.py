@@ -1,5 +1,6 @@
 """Audit logging: every operation logged with metadata, never values (Step 6)."""
 
+import sqlite3
 import uuid
 
 from human_memory.database import get_connection
@@ -13,20 +14,29 @@ def log_operation(
     size_bytes: int | None = None,
     result: str = "success",
     token_jti: str | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> None:
-    """Write an immutable audit log entry. Never includes stored values."""
+    """Write an immutable audit log entry. Never includes stored values.
+
+    If conn is provided, uses it without committing (caller manages transaction).
+    If conn is None, creates and commits its own connection.
+    """
     entry_id = f"aud_{uuid.uuid4().hex[:16]}"
-    conn = get_connection()
+    own_conn = conn is None
+    if own_conn:
+        conn = get_connection()
     try:
         conn.execute(
             """INSERT INTO audit_log
-               (id, issuer_id, operation, namespace_id, key, size_bytes, result, token_jti)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               (id, seq, issuer_id, operation, namespace_id, key, size_bytes, result, token_jti)
+               VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM audit_log), ?, ?, ?, ?, ?, ?, ?)""",
             (entry_id, issuer_id, operation, namespace_id, key, size_bytes, result, token_jti),
         )
-        conn.commit()
+        if own_conn:
+            conn.commit()
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 def get_audit_log(
@@ -34,27 +44,29 @@ def get_audit_log(
     limit: int = 50,
     cursor: str | None = None,
 ) -> dict:
-    """Retrieve audit log entries for a namespace, paginated.
+    """Retrieve audit log entries for a namespace, paginated by seq cursor.
 
     Returns {"entries": [...], "next_cursor": str | None}.
+    Cursor is a stringified seq integer for reliable ordering.
     """
     conn = get_connection()
     try:
         if cursor:
+            cursor_seq = int(cursor)
             rows = conn.execute(
-                """SELECT id, timestamp, issuer_id, operation, key, size_bytes, result, token_jti
+                """SELECT id, timestamp, seq, issuer_id, operation, key, size_bytes, result, token_jti
                    FROM audit_log
-                   WHERE namespace_id = ? AND timestamp < ?
-                   ORDER BY timestamp DESC
+                   WHERE namespace_id = ? AND seq < ?
+                   ORDER BY seq DESC
                    LIMIT ?""",
-                (namespace_id, cursor, limit + 1),
+                (namespace_id, cursor_seq, limit + 1),
             ).fetchall()
         else:
             rows = conn.execute(
-                """SELECT id, timestamp, issuer_id, operation, key, size_bytes, result, token_jti
+                """SELECT id, timestamp, seq, issuer_id, operation, key, size_bytes, result, token_jti
                    FROM audit_log
                    WHERE namespace_id = ?
-                   ORDER BY timestamp DESC
+                   ORDER BY seq DESC
                    LIMIT ?""",
                 (namespace_id, limit + 1),
             ).fetchall()
@@ -64,12 +76,13 @@ def get_audit_log(
 
         for i, row in enumerate(rows):
             if i >= limit:
-                next_cursor = row["timestamp"]
+                next_cursor = str(row["seq"])
                 break
             entries.append(
                 {
                     "id": row["id"],
                     "timestamp": row["timestamp"],
+                    "seq": row["seq"],
                     "issuer_id": row["issuer_id"],
                     "operation": row["operation"],
                     "key": row["key"],

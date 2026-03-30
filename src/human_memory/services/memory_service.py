@@ -171,12 +171,24 @@ def store(
                 "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
                 (rowid, key, value_text, meta_text),
             )
-            conn.commit()
-
-            # Update namespace stats
+            # Update namespace stats (same transaction)
             namespace_service.update_namespace_stats(
-                namespace_id, bytes_delta=size_bytes - old_size, count_delta=0
+                namespace_id, bytes_delta=size_bytes - old_size, count_delta=0, conn=conn
             )
+
+            # Audit log (same transaction, never the value)
+            audit_service.log_operation(
+                issuer_id=issuer_id,
+                operation="store",
+                namespace_id=namespace_id,
+                key=key,
+                size_bytes=size_bytes,
+                result="success",
+                token_jti=token_jti,
+                conn=conn,
+            )
+
+            conn.commit()
 
         else:
             # Insert path
@@ -250,26 +262,28 @@ def store(
                 "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
                 (rowid, key, value_text, meta_text),
             )
-            conn.commit()
 
-            # Update namespace stats
+            # Update namespace stats (same transaction)
             namespace_service.update_namespace_stats(
-                namespace_id, bytes_delta=size_bytes, count_delta=1
+                namespace_id, bytes_delta=size_bytes, count_delta=1, conn=conn
             )
+
+            # Audit log (same transaction, never the value)
+            audit_service.log_operation(
+                issuer_id=issuer_id,
+                operation="store",
+                namespace_id=namespace_id,
+                key=key,
+                size_bytes=size_bytes,
+                result="success",
+                token_jti=token_jti,
+                conn=conn,
+            )
+
+            conn.commit()
 
     finally:
         conn.close()
-
-    # Audit log (never the value)
-    audit_service.log_operation(
-        issuer_id=issuer_id,
-        operation="store",
-        namespace_id=namespace_id,
-        key=key,
-        size_bytes=size_bytes,
-        result="success",
-        token_jti=token_jti,
-    )
 
     return {
         "status": "stored",

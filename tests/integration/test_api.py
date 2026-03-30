@@ -185,14 +185,17 @@ class TestAuthFlow:
         assert r.status_code == 400
 
     def test_pat_crud_via_session(self, client):
+        from human_memory.utils.csrf import generate_csrf_token
+
         # Login
         r = client.post("/auth/login", json={"email": "crud@example.com"})
         dev_link = r.json()["_dev_link"]
         token = dev_link.split("token=")[1]
         r = client.get(f"/auth/verify?token={token}", follow_redirects=False)
         session_cookie = r.cookies["hm_session"]
+        csrf = generate_csrf_token(session_cookie)
 
-        # Create PAT
+        # Create PAT (JSON POST — uses X-CSRF-Token header)
         r = client.post(
             "/api/tokens",
             json={
@@ -201,6 +204,7 @@ class TestAuthFlow:
                 "expires_in_days": 30,
             },
             cookies={"hm_session": session_cookie},
+            headers={"X-CSRF-Token": csrf},
         )
         assert r.status_code == 200
         assert "token" in r.json()
@@ -211,8 +215,12 @@ class TestAuthFlow:
         assert r.status_code == 200
         assert any(t["jti"] == jti for t in r.json()["tokens"])
 
-        # Revoke PAT
-        r = client.post(f"/api/tokens/{jti}/revoke", cookies={"hm_session": session_cookie})
+        # Revoke PAT (form POST — uses _csrf_token field)
+        r = client.post(
+            f"/api/tokens/{jti}/revoke",
+            cookies={"hm_session": session_cookie},
+            headers={"X-CSRF-Token": csrf},
+        )
         assert r.status_code == 200
         assert r.json()["status"] == "revoked"
 
@@ -229,7 +237,45 @@ class TestAuthFlow:
                 "expires_in_days": 30,
             },
         )
-        assert r.status_code == 401
+        # No session → CSRF check rejects with 403
+        assert r.status_code == 403
+
+
+class TestDevLinkGuard:
+    """Verify _dev_link is fail-closed in production (HTTPS + no SMTP)."""
+
+    def test_dev_link_returned_in_dev_mode(self, client):
+        """When BASE_URL is HTTP (dev), _dev_link should be returned."""
+        # Default test config uses http://localhost:8000
+        r = client.post("/auth/login", json={"email": "devtest@example.com"})
+        assert r.status_code == 200
+        assert "_dev_link" in r.json()
+
+    def test_503_when_https_no_smtp(self, client, monkeypatch):
+        """When BASE_URL is HTTPS and SMTP not configured, return 503."""
+        import human_memory.routers.auth as auth_module
+
+        monkeypatch.setattr(auth_module.settings, "BASE_URL", "https://memory.example.com")
+        monkeypatch.setattr(auth_module.settings, "SMTP_PASSWORD", "")
+
+        r = client.post("/auth/login", json={"email": "prod@example.com"})
+        assert r.status_code == 503
+        assert "not configured" in r.json()["detail"]
+
+    def test_email_sent_when_https_with_smtp(self, client, monkeypatch):
+        """When BASE_URL is HTTPS and SMTP configured, email is sent (no _dev_link)."""
+        import human_memory.routers.auth as auth_module
+        from unittest.mock import AsyncMock
+
+        monkeypatch.setattr(auth_module.settings, "BASE_URL", "https://memory.example.com")
+        monkeypatch.setattr(auth_module.settings, "SMTP_PASSWORD", "fake-resend-key")
+        monkeypatch.setattr(auth_module, "is_smtp_configured", lambda: True)
+        monkeypatch.setattr(auth_module, "send_magic_link_email", AsyncMock(return_value=True))
+
+        r = client.post("/auth/login", json={"email": "smtp@example.com"})
+        assert r.status_code == 200
+        assert "_dev_link" not in r.json()
+        assert r.json()["status"] == "magic_link_sent"
 
 
 class TestNamespaceIsolationHTTP:
@@ -654,9 +700,11 @@ class TestPrefixScopingHTTP:
 
     def test_create_pat_with_prefixes_via_api(self, client, test_account):
         from human_memory.services.account_service import create_session
+        from human_memory.utils.csrf import generate_csrf_token
 
         session = create_session(test_account["id"])
         client.cookies.set("hm_session", session["session_id"])
+        csrf = generate_csrf_token(session["session_id"])
         r = client.post(
             "/api/tokens",
             json={
@@ -665,6 +713,7 @@ class TestPrefixScopingHTTP:
                 "prefixes": ["travel/"],
                 "expires_in_days": 30,
             },
+            headers={"X-CSRF-Token": csrf},
         )
         assert r.status_code == 200
         data = r.json()
@@ -676,15 +725,17 @@ class TestBulkDeleteHTTP:
     """Integration tests for bulk delete from dashboard browse UI."""
 
     def _dashboard_client(self, account):
-        """Create a test client with a valid dashboard session cookie."""
+        """Create a test client with a valid dashboard session cookie + CSRF token."""
         from human_memory.services.account_service import create_session
+        from human_memory.utils.csrf import generate_csrf_token
         from fastapi.testclient import TestClient
         from human_memory.main import app
 
         session = create_session(account["id"])
         client = TestClient(app)
         client.cookies.set("hm_session", session["session_id"])
-        return client
+        csrf_token = generate_csrf_token(session["session_id"])
+        return client, csrf_token
 
     def test_bulk_delete_with_prefix(self, test_account, authed_client):
         client, account = authed_client
@@ -695,10 +746,10 @@ class TestBulkDeleteHTTP:
         client.post("/memory/store", json={"key": "work/notes", "value": {"v": 3}})
 
         # Bulk delete via dashboard
-        dc = self._dashboard_client(account)
+        dc, csrf = self._dashboard_client(account)
         r = dc.post(
             "/dashboard/browse/delete",
-            data={"prefix": "travel/tokyo/"},
+            data={"prefix": "travel/tokyo/", "_csrf_token": csrf},
             follow_redirects=False,
         )
         assert r.status_code == 303
@@ -716,10 +767,10 @@ class TestBulkDeleteHTTP:
         client.post("/memory/store", json={"key": "aaa/doc", "value": {"v": 1}})
         client.post("/memory/store", json={"key": "bbb/doc", "value": {"v": 2}})
 
-        dc = self._dashboard_client(account)
+        dc, csrf = self._dashboard_client(account)
         r = dc.post(
             "/dashboard/browse/delete",
-            data={"delete_all": "true"},
+            data={"delete_all": "true", "_csrf_token": csrf},
             follow_redirects=False,
         )
         assert r.status_code == 303
@@ -734,15 +785,15 @@ class TestBulkDeleteHTTP:
             data={"prefix": "test/"},
             follow_redirects=False,
         )
-        # Should redirect to login (302)
-        assert r.status_code == 302
+        # Should fail CSRF (no session) — 403
+        assert r.status_code == 403
 
     def test_browse_page_renders_with_data(self, test_account, authed_client):
         """Browse page should render without template errors (catches Jinja2 syntax issues)."""
         client, account = authed_client
         client.post("/memory/store", json={"key": "test/doc", "value": {"v": 1}})
 
-        dc = self._dashboard_client(account)
+        dc, _ = self._dashboard_client(account)
         # Unfiltered browse
         r = dc.get("/dashboard/browse")
         assert r.status_code == 200
@@ -757,3 +808,79 @@ class TestBulkDeleteHTTP:
         r = dc.get("/dashboard/browse?deleted=3")
         assert r.status_code == 200
         assert "Deleted 3" in r.text
+
+
+class TestCSRFProtection:
+    """Integration tests for CSRF token enforcement."""
+
+    def _session_client(self, account):
+        from human_memory.services.account_service import create_session
+        from human_memory.utils.csrf import generate_csrf_token
+        from fastapi.testclient import TestClient
+        from human_memory.main import app
+
+        session = create_session(account["id"])
+        client = TestClient(app)
+        client.cookies.set("hm_session", session["session_id"])
+        csrf_token = generate_csrf_token(session["session_id"])
+        return client, csrf_token, session["session_id"]
+
+    def test_post_without_csrf_token_returns_403(self, test_account, authed_client):
+        """POST with session but no CSRF token → 403."""
+        _, account = authed_client
+        dc, _, _ = self._session_client(account)
+        # Try to logout without CSRF token
+        r = dc.post("/auth/logout", follow_redirects=False)
+        assert r.status_code == 403
+
+    def test_post_with_wrong_csrf_token_returns_403(self, test_account, authed_client):
+        """POST with session + wrong CSRF token → 403."""
+        _, account = authed_client
+        dc, _, _ = self._session_client(account)
+        r = dc.post(
+            "/auth/logout",
+            data={"_csrf_token": "wrong-token-value"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 403
+
+    def test_post_with_valid_csrf_token_succeeds(self, test_account, authed_client):
+        """POST with session + correct CSRF token → success (303 redirect for logout)."""
+        _, account = authed_client
+        dc, csrf, _ = self._session_client(account)
+        r = dc.post(
+            "/auth/logout",
+            data={"_csrf_token": csrf},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+
+    def test_get_sets_csrf_cookie(self, test_account, authed_client):
+        """GET with session should set hm_csrf cookie."""
+        _, account = authed_client
+        dc, expected_csrf, _ = self._session_client(account)
+        r = dc.get("/dashboard")
+        assert r.status_code == 200
+        # Cookie should be set by middleware
+        assert "hm_csrf" in r.cookies
+        assert r.cookies["hm_csrf"] == expected_csrf
+
+    def test_csrf_via_header(self, test_account, authed_client):
+        """CSRF token sent via X-CSRF-Token header should also work."""
+        client, account = authed_client
+        dc, csrf, _ = self._session_client(account)
+        # Create a token first so we can revoke it
+        r = dc.post(
+            "/api/tokens",
+            json={"name": "csrf-test", "scopes": ["memory:store"], "expires_in_days": 30},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert r.status_code == 200
+        jti = r.json()["jti"]
+        # Revoke via form CSRF
+        r = dc.post(
+            f"/api/tokens/{jti}/revoke",
+            data={"_csrf_token": csrf},
+        )
+        assert r.status_code == 200
+        assert r.json()["status"] == "revoked"

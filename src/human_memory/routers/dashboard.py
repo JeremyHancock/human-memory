@@ -14,6 +14,7 @@ from human_memory.services import (
     namespace_service,
     token_service,
 )
+from human_memory.utils.csrf import generate_csrf_token, validate_csrf_token
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -35,6 +36,32 @@ def _require_session(account=Depends(_get_session_account)):
     if account is None:
         raise HTTPException(status_code=302, headers={"Location": "/auth/login"})
     return account
+
+
+def _get_csrf_token(session_id: str | None = Cookie(None, alias="hm_session")) -> str:
+    """Get the CSRF token for the current session."""
+    if not session_id:
+        return ""
+    return generate_csrf_token(session_id)
+
+
+async def _verify_csrf(
+    request: Request,
+    session_id: str | None = Cookie(None, alias="hm_session"),
+):
+    """Verify CSRF token on POST requests."""
+    if not session_id:
+        raise HTTPException(status_code=403, detail="No session")
+    # Try header first (fetch-based JS)
+    token = request.headers.get("X-CSRF-Token", "")
+    if not token:
+        # Try form body
+        content_type = request.headers.get("content-type", "")
+        if "form" in content_type:
+            form = await request.form()
+            token = form.get("_csrf_token", "")
+    if not validate_csrf_token(session_id, token):
+        raise HTTPException(status_code=403, detail="CSRF validation failed")
 
 
 @router.get("", response_class=HTMLResponse)
@@ -69,6 +96,7 @@ async def browse(
     cursor: str | None = Query(None),
     deleted: int | None = Query(None),
     account=Depends(_require_session),
+    csrf_token: str = Depends(_get_csrf_token),
 ):
     """Browse keys by prefix."""
     result = memory_service.list_keys(
@@ -87,12 +115,18 @@ async def browse(
             "total_count": result["total_count"],
             "current_prefix": prefix,
             "deleted_count": deleted,
+            "csrf_token": csrf_token,
         },
     )
 
 
 @router.get("/document/{key:path}", response_class=HTMLResponse)
-async def view_document(request: Request, key: str, account=Depends(_require_session)):
+async def view_document(
+    request: Request,
+    key: str,
+    account=Depends(_require_session),
+    csrf_token: str = Depends(_get_csrf_token),
+):
     """View a single document."""
     result = memory_service.retrieve(account["namespace_id"], key)
     if not result["found"]:
@@ -111,11 +145,12 @@ async def view_document(request: Request, key: str, account=Depends(_require_ses
             "size_bytes": result["size_bytes"],
             "updated_at": result["updated_at"],
             "metadata": result.get("metadata"),
+            "csrf_token": csrf_token,
         },
     )
 
 
-@router.post("/document/{key:path}/delete")
+@router.post("/document/{key:path}/delete", dependencies=[Depends(_verify_csrf)])
 async def delete_document(key: str, account=Depends(_require_session)):
     """Delete a document (human-only)."""
     deleted = memory_service.delete_key(account["namespace_id"], key)
@@ -124,7 +159,7 @@ async def delete_document(key: str, account=Depends(_require_session)):
     return RedirectResponse(url="/dashboard/browse", status_code=303)
 
 
-@router.post("/browse/delete")
+@router.post("/browse/delete", dependencies=[Depends(_verify_csrf)])
 async def bulk_delete(request: Request, account=Depends(_require_session)):
     """Bulk delete documents by prefix or all (human-only)."""
     form = await request.form()
@@ -142,7 +177,11 @@ async def bulk_delete(request: Request, account=Depends(_require_session)):
 
 
 @router.get("/tokens", response_class=HTMLResponse)
-async def tokens_page(request: Request, account=Depends(_require_session)):
+async def tokens_page(
+    request: Request,
+    account=Depends(_require_session),
+    csrf_token: str = Depends(_get_csrf_token),
+):
     """PAT management page."""
     pats = token_service.list_pats_for_account(account["id"])
     return templates.TemplateResponse(
@@ -151,6 +190,7 @@ async def tokens_page(request: Request, account=Depends(_require_session)):
         {
             "account": account,
             "tokens": pats,
+            "csrf_token": csrf_token,
         },
     )
 

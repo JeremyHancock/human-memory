@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -16,6 +17,10 @@ VALID_SCOPES = {"memory:store", "memory:retrieve", "memory:list", "memory:search
 _PREFIX_PATTERN = re.compile(r"^[a-z0-9][a-z0-9/_-]*/$")
 
 _key_cache: dict[str, object] = {"private": None, "public": None}
+
+# Batched last_used_at writes — flushed periodically by background task
+_last_used_lock = threading.Lock()
+_last_used_buffer: dict[str, str] = {}  # jti -> ISO timestamp
 
 
 def _get_private_key():
@@ -138,18 +143,8 @@ def validate_token(token_str: str) -> TokenClaims:
     finally:
         conn.close()
 
-    # Update last_used_at for PATs
-    conn = get_connection()
-    try:
-        conn.execute(
-            """UPDATE personal_access_tokens
-               SET last_used_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-               WHERE jti = ?""",
-            (jti,),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    # Buffer last_used_at update (flushed periodically by background task)
+    _buffer_last_used(jti)
 
     return TokenClaims(
         iss=payload["iss"],
@@ -212,5 +207,33 @@ def list_pats_for_account(account_id: str) -> list[dict]:
             }
             for row in rows
         ]
+    finally:
+        conn.close()
+
+
+def _buffer_last_used(jti: str) -> None:
+    """Buffer a last_used_at update for batch write."""
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _last_used_lock:
+        _last_used_buffer[jti] = now_iso
+
+
+def flush_last_used() -> int:
+    """Flush buffered last_used_at updates to DB. Returns count flushed."""
+    with _last_used_lock:
+        if not _last_used_buffer:
+            return 0
+        batch = dict(_last_used_buffer)
+        _last_used_buffer.clear()
+
+    conn = get_connection()
+    try:
+        for jti, timestamp in batch.items():
+            conn.execute(
+                "UPDATE personal_access_tokens SET last_used_at = ? WHERE jti = ?",
+                (timestamp, jti),
+            )
+        conn.commit()
+        return len(batch)
     finally:
         conn.close()

@@ -18,7 +18,9 @@ from fastapi.templating import Jinja2Templates
 from human_memory.config import VERSION, settings
 from human_memory.database import get_connection, init_database
 from human_memory.mcp_server import router as mcp_router
+from human_memory.middleware.replay_guard import replay_guard
 from human_memory.routers import admin, auth, dashboard, integration, memory
+from human_memory.services.token_service import flush_last_used
 from human_memory.utils.crypto import generate_rsa_keypair
 
 structlog.configure(
@@ -80,15 +82,31 @@ async def _wal_checkpoint_loop():
             )
             with _counter_lock:
                 _last_checkpoint_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # Cleanup expired replay guard entries
+            pruned = await loop.run_in_executor(None, replay_guard.cleanup_expired)
             log.info(
                 "wal_checkpoint",
                 mode="passive",
                 busy=busy,
                 log_frames=log_frames,
                 checkpointed=checkpointed,
+                replay_jti_pruned=pruned,
             )
         except Exception:
             log.exception("wal_checkpoint_failed")
+
+
+async def _last_used_flush_loop():
+    """Background task: flush batched last_used_at updates every 60s."""
+    loop = asyncio.get_running_loop()
+    while True:
+        await asyncio.sleep(60)
+        try:
+            count = await loop.run_in_executor(None, flush_last_used)
+            if count > 0:
+                log.debug("last_used_flushed", count=count)
+        except Exception:
+            log.exception("last_used_flush_failed")
 
 
 @asynccontextmanager
@@ -114,6 +132,13 @@ async def lifespan(_app: FastAPI):
                 detail="ADMIN_API_KEY is not set. Admin endpoints (backup, freeze) will return 401.",
                 fix='Generate one with: python3 -c "import secrets; print(secrets.token_hex(32))"',
             )
+        if not settings.SMTP_PASSWORD:
+            log.critical(
+                "smtp_not_configured_in_production",
+                detail="BASE_URL is HTTPS but SMTP_PASSWORD is not set. "
+                "Magic link login will return 503.",
+                base_url=settings.BASE_URL,
+            )
 
     # Generate RS256 keys if not present
     generate_rsa_keypair(settings.JWT_PRIVATE_KEY_PATH, settings.JWT_PUBLIC_KEY_PATH)
@@ -125,6 +150,7 @@ async def lifespan(_app: FastAPI):
 
     _app_start_time = _time.monotonic()
     checkpoint_task = asyncio.create_task(_wal_checkpoint_loop())
+    last_used_task = asyncio.create_task(_last_used_flush_loop())
 
     log.info(
         "startup_complete",
@@ -139,12 +165,24 @@ async def lifespan(_app: FastAPI):
 
     yield
 
-    # Cancel background checkpoint
+    # Cancel background tasks
     checkpoint_task.cancel()
+    last_used_task.cancel()
     try:
         await checkpoint_task
     except asyncio.CancelledError:
         pass
+    try:
+        await last_used_task
+    except asyncio.CancelledError:
+        pass
+
+    # Final flush of last_used_at buffer
+    try:
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, flush_last_used)
+    except Exception:
+        log.exception("shutdown_last_used_flush_failed")
 
     # Final WAL checkpoint on shutdown
     try:
@@ -237,6 +275,27 @@ async def log_requests(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def csrf_cookie_middleware(request: Request, call_next):
+    """Set CSRF cookie on GET responses for authenticated sessions."""
+    response = await call_next(request)
+    if request.method == "GET":
+        session_id = request.cookies.get("hm_session")
+        if session_id:
+            from human_memory.utils.csrf import generate_csrf_token
+
+            csrf_token = generate_csrf_token(session_id)
+            response.set_cookie(
+                key="hm_csrf",
+                value=csrf_token,
+                httponly=False,  # JS must read this for fetch-based forms
+                samesite="lax",
+                secure=settings.BASE_URL.startswith("https"),
+                path="/",
+            )
+    return response
+
+
 @app.get("/health")
 async def health():
     """Health check endpoint with operational info."""
@@ -267,6 +326,7 @@ async def health():
         "db_size_bytes": db_size,
         "wal_size_bytes": wal_size,
         "last_checkpoint": checkpoint_time,
+        "email_configured": bool(settings.SMTP_PASSWORD),
         "operations": ops,
         "status_codes": statuses,
     }

@@ -1,18 +1,23 @@
 """JTI replay detection for AC artifact JWTs.
 
-In-memory store with 60-second TTL. Thread-safe via Lock.
-Same singleton pattern as SlidingWindowRateLimiter.
-
-Limitation: per-process only (doesn't survive restart, doesn't work across
-multiple processes). Acceptable for single-process deployment.
+In-memory store with 60-second TTL, backed by SQLite for crash persistence.
+Thread-safe via Lock. Same singleton pattern as SlidingWindowRateLimiter.
 """
 
 import time
 import threading
+import structlog
+
+from human_memory.database import get_connection
+
+log = structlog.get_logger()
 
 
 class ReplayGuard:
-    """Prevents replay of artifact JWTs by tracking seen JTI values."""
+    """Prevents replay of artifact JWTs by tracking seen JTI values.
+
+    Fast path: in-memory dict. Slow path: SQLite replay_jti table (survives restart).
+    """
 
     _TTL_SECONDS = 60
     _PRUNE_INTERVAL = 100  # Prune every N calls
@@ -28,16 +33,43 @@ class ReplayGuard:
         Atomically checks and records the JTI under lock.
         """
         now = time.monotonic()
+        wall_now = time.time()
         with self._lock:
             self._call_count += 1
             if self._call_count % self._PRUNE_INTERVAL == 0:
                 self._prune(now)
 
+            # Fast path: check in-memory cache
             if jti in self._seen:
                 recorded_at = self._seen[jti]
                 if now - recorded_at < self._TTL_SECONDS:
                     return False  # Replay detected
                 # Entry expired — allow reuse
+
+            # Slow path: check DB (survives restart)
+            try:
+                conn = get_connection()
+                try:
+                    row = conn.execute(
+                        "SELECT expires_at FROM replay_jti WHERE jti = ?",
+                        (jti,),
+                    ).fetchone()
+                    if row and row["expires_at"] > wall_now:
+                        # Found unexpired entry in DB — replay
+                        self._seen[jti] = now
+                        return False
+                    # Record in DB
+                    conn.execute(
+                        "INSERT OR REPLACE INTO replay_jti (jti, expires_at) VALUES (?, ?)",
+                        (jti, wall_now + self._TTL_SECONDS),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+            except Exception:
+                log.warning("replay_guard_db_error", jti=jti)
+                # Fall through to in-memory only if DB unavailable
+
             self._seen[jti] = now
             return True
 
@@ -48,11 +80,37 @@ class ReplayGuard:
         for k in expired:
             del self._seen[k]
 
+    def cleanup_expired(self) -> int:
+        """Remove expired entries from the replay_jti table. Returns count removed."""
+        try:
+            conn = get_connection()
+            try:
+                cursor = conn.execute(
+                    "DELETE FROM replay_jti WHERE expires_at < ?",
+                    (time.time(),),
+                )
+                conn.commit()
+                return cursor.rowcount
+            finally:
+                conn.close()
+        except Exception:
+            log.warning("replay_guard_cleanup_error")
+            return 0
+
     def _clear(self) -> None:
-        """Test helper: reset all state."""
+        """Test helper: reset all state (memory + DB)."""
         with self._lock:
             self._seen.clear()
             self._call_count = 0
+        try:
+            conn = get_connection()
+            try:
+                conn.execute("DELETE FROM replay_jti")
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            pass
 
 
 # Module-level singleton

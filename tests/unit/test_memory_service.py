@@ -423,3 +423,64 @@ class TestBulkDelete:
 
         result = list_keys(ns)
         assert result["total_count"] == 0
+
+
+class TestStoreAtomicity:
+    """Verify store() writes memory entry, namespace stats, and audit atomically."""
+
+    def test_store_creates_audit_entry(self, test_account):
+        """Store should produce an audit log entry in the same transaction."""
+        from human_memory.services import audit_service
+
+        ns = test_account["namespace_id"]
+        store(ns, "atom/doc", {"v": 1})
+
+        audit = audit_service.get_audit_log(ns, limit=10)
+        store_entries = [e for e in audit["entries"] if e["operation"] == "store"]
+        assert len(store_entries) >= 1
+        assert store_entries[0]["key"] == "atom/doc"
+        assert store_entries[0]["seq"] is not None
+
+    def test_store_updates_namespace_stats(self, test_account):
+        """Store should update namespace stats in the same transaction."""
+        from human_memory.services import namespace_service
+
+        ns = test_account["namespace_id"]
+        store(ns, "atom/stats", {"data": "test"})
+
+        status = namespace_service.get_namespace_status(ns)
+        assert status["document_count"] >= 1
+        assert status["total_bytes"] > 0
+
+    def test_store_atomicity_on_audit_failure(self, test_account, monkeypatch):
+        """If audit logging fails, the entire store should roll back."""
+        from human_memory.services import audit_service, namespace_service
+
+        ns = test_account["namespace_id"]
+
+        # Get baseline stats
+        status_before = namespace_service.get_namespace_status(ns)
+        count_before = status_before["document_count"] if status_before else 0
+
+        # Make audit logging raise an error
+        original_log = audit_service.log_operation
+
+        def failing_log(*args, **kwargs):
+            if kwargs.get("conn") is not None:
+                # Only fail when called with shared connection (inside store's transaction)
+                raise RuntimeError("Simulated audit failure")
+            return original_log(*args, **kwargs)
+
+        monkeypatch.setattr(audit_service, "log_operation", failing_log)
+
+        with pytest.raises(RuntimeError, match="Simulated audit failure"):
+            store(ns, "atom/should-not-exist", {"v": 1})
+
+        # Memory entry should NOT exist (rolled back)
+        result = retrieve(ns, "atom/should-not-exist")
+        assert result["found"] is False
+
+        # Namespace stats should be unchanged (rolled back)
+        status_after = namespace_service.get_namespace_status(ns)
+        count_after = status_after["document_count"] if status_after else 0
+        assert count_after == count_before

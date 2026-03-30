@@ -38,11 +38,50 @@ def test_migration_creates_revoked_consent_refs():
 
 
 def test_migration_records_latest_version():
-    """Schema version should be 3 after all migrations."""
+    """Schema version should be 4 after all migrations."""
     conn = get_connection()
     try:
         row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-        assert row[0] == 3
+        assert row[0] == 4
+    finally:
+        conn.close()
+
+
+def test_migration_v4_adds_seq_column():
+    """Migration v4 adds seq column to audit_log."""
+    conn = get_connection()
+    try:
+        cols = conn.execute("PRAGMA table_info(audit_log)").fetchall()
+        col_names = {c["name"] for c in cols}
+        assert "seq" in col_names
+    finally:
+        conn.close()
+
+
+def test_migration_v4_creates_replay_jti_table():
+    """Migration v4 creates the replay_jti table."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='replay_jti'"
+        ).fetchone()
+        assert row is not None, "replay_jti table not created"
+
+        cols = conn.execute("PRAGMA table_info(replay_jti)").fetchall()
+        col_names = {c["name"] for c in cols}
+        assert col_names == {"jti", "expires_at"}
+    finally:
+        conn.close()
+
+
+def test_migration_v4_creates_audit_seq_index():
+    """Migration v4 creates the idx_audit_namespace_seq index."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_audit_namespace_seq'"
+        ).fetchone()
+        assert row is not None, "idx_audit_namespace_seq index not created"
     finally:
         conn.close()
 
