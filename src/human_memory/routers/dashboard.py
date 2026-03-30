@@ -14,7 +14,7 @@ from human_memory.services import (
     namespace_service,
     token_service,
 )
-from human_memory.utils.csrf import generate_csrf_token, validate_csrf_token
+from human_memory.utils.csrf import generate_csrf_token, verify_csrf
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -44,24 +44,6 @@ def _get_csrf_token(session_id: str | None = Cookie(None, alias="hm_session")) -
         return ""
     return generate_csrf_token(session_id)
 
-
-async def _verify_csrf(
-    request: Request,
-    session_id: str | None = Cookie(None, alias="hm_session"),
-):
-    """Verify CSRF token on POST requests."""
-    if not session_id:
-        raise HTTPException(status_code=403, detail="No session")
-    # Try header first (fetch-based JS)
-    token = request.headers.get("X-CSRF-Token", "")
-    if not token:
-        # Try form body
-        content_type = request.headers.get("content-type", "")
-        if "form" in content_type:
-            form = await request.form()
-            token = form.get("_csrf_token", "")
-    if not validate_csrf_token(session_id, token):
-        raise HTTPException(status_code=403, detail="CSRF validation failed")
 
 
 @router.get("", response_class=HTMLResponse)
@@ -150,7 +132,7 @@ async def view_document(
     )
 
 
-@router.post("/document/{key:path}/delete", dependencies=[Depends(_verify_csrf)])
+@router.post("/document/{key:path}/delete", dependencies=[Depends(verify_csrf)])
 async def delete_document(key: str, account=Depends(_require_session)):
     """Delete a document (human-only)."""
     deleted = memory_service.delete_key(account["namespace_id"], key)
@@ -159,7 +141,7 @@ async def delete_document(key: str, account=Depends(_require_session)):
     return RedirectResponse(url="/dashboard/browse", status_code=303)
 
 
-@router.post("/browse/delete", dependencies=[Depends(_verify_csrf)])
+@router.post("/browse/delete", dependencies=[Depends(verify_csrf)])
 async def bulk_delete(request: Request, account=Depends(_require_session)):
     """Bulk delete documents by prefix or all (human-only)."""
     form = await request.form()

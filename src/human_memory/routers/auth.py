@@ -10,7 +10,7 @@ from human_memory.config import settings
 from human_memory.models.auth import LoginRequest, PATCreateRequest
 from human_memory.services import account_service, token_service
 from human_memory.services.email_service import is_smtp_configured, send_magic_link_email
-from human_memory.utils.csrf import validate_csrf_token
+from human_memory.utils.csrf import verify_csrf
 
 logger = logging.getLogger(__name__)
 
@@ -35,23 +35,6 @@ def _require_session(account=Depends(_get_session_account)):
     if account is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return account
-
-
-async def _verify_csrf(
-    request: Request,
-    session_id: str | None = Cookie(None, alias="hm_session"),
-):
-    """Verify CSRF token on POST requests (header or form field)."""
-    if not session_id:
-        raise HTTPException(status_code=403, detail="No session")
-    token = request.headers.get("X-CSRF-Token", "")
-    if not token:
-        content_type = request.headers.get("content-type", "")
-        if "form" in content_type:
-            form = await request.form()
-            token = form.get("_csrf_token", "")
-    if not validate_csrf_token(session_id, token):
-        raise HTTPException(status_code=403, detail="CSRF validation failed")
 
 
 # --- Magic Link Auth ---
@@ -124,7 +107,7 @@ async def verify_magic_link(token: str):
     return response
 
 
-@router.post("/auth/logout", dependencies=[Depends(_verify_csrf)])
+@router.post("/auth/logout", dependencies=[Depends(verify_csrf)])
 async def logout(session_id: str | None = Cookie(None, alias="hm_session")):
     """Clear session cookie and delete session."""
     if session_id:
@@ -137,7 +120,7 @@ async def logout(session_id: str | None = Cookie(None, alias="hm_session")):
 # --- PAT Management (API) ---
 
 
-@router.post("/api/tokens", dependencies=[Depends(_verify_csrf)])
+@router.post("/api/tokens", dependencies=[Depends(verify_csrf)])
 async def create_pat(
     request: PATCreateRequest,
     account=Depends(_require_session),
@@ -172,7 +155,7 @@ async def list_pats(account=Depends(_require_session)):
     return {"tokens": pats}
 
 
-@router.post("/api/tokens/{jti}/revoke", dependencies=[Depends(_verify_csrf)])
+@router.post("/api/tokens/{jti}/revoke", dependencies=[Depends(verify_csrf)])
 async def revoke_pat(jti: str, account=Depends(_require_session)):
     """Revoke a PAT by its jti."""
     # Verify the PAT belongs to this account
