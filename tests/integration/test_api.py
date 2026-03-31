@@ -12,8 +12,13 @@ class TestBootstrapEndpoint:
     def test_bootstrap(self, client):
         r = client.get("/bootstrap")
         assert r.status_code == 200
-        assert "prompt" in r.json()
-        assert "memory/store" in r.json()["prompt"]
+        body = r.json()
+        assert "prompt" in body
+        assert "endpoints" in body
+        assert isinstance(body["endpoints"], list)
+        assert len(body["endpoints"]) == 5
+        paths = [e["path"] for e in body["endpoints"]]
+        assert any("/memory/store" in p for p in paths)
 
 
 class TestMemoryStoreAPI:
