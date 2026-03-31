@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     token_jti TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_namespace ON audit_log(namespace_id, timestamp);
-CREATE INDEX IF NOT EXISTS idx_audit_namespace_seq ON audit_log(namespace_id, seq DESC);
+-- idx_audit_namespace_seq created by v4 migration (requires seq column)
 
 CREATE TABLE IF NOT EXISTS revoked_tokens (
     jti TEXT PRIMARY KEY,
