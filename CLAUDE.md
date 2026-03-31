@@ -20,9 +20,11 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Adversarial Review: Complete.** Three-reviewer beneficial adversarial review with cross-examination. Surfaced 3 existential concerns, 21 prioritized recommendations. Phase 1 Trust Floor addresses the top-priority items.
 
-**Phase 1 Trust Floor: Complete.** Seven items closing trust gaps from adversarial review: fail-closed `_dev_link` (503 on HTTPS+no-SMTP), SMTP status in `/health`, CSRF on all dashboard POST endpoints (HMAC double-submit), transaction atomicity for `store()`, audit `seq` column for stable pagination, replay guard SQLite persistence, batched `last_used_at` writes. Schema v4 migration. 363 tests.
+**Phase 1 Trust Floor: Complete.** Seven items closing trust gaps from adversarial review: fail-closed `_dev_link` (503 on HTTPS+no-SMTP), SMTP status in `/health`, CSRF on all dashboard POST endpoints (HMAC double-submit), transaction atomicity for `store()`, audit `seq` column for stable pagination, replay guard SQLite persistence, batched `last_used_at` writes. Schema v4 migration.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phase 1 (Trust Floor) complete. **Next: Phase 2 (Agent UX).**
+**Phase 2 (Agent UX): Complete.** Bootstrap prompt consolidation (`GET /bootstrap` returns prompt + endpoint schemas), OpenAPI response models on all memory endpoints, rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`), session/revocation cleanup in background loop. 378 tests.
+
+**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor) and 2 (Agent UX) complete. **Next: Phase 3 (Correctness — red team R1-R3).**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -40,7 +42,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 363 tests
+pytest                                     # all 378 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -125,6 +127,7 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
 | `docs/integration/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
 | `src/human_memory/utils/csrf.py` | CSRF protection — shared `verify_csrf` dependency used by both auth and dashboard routers |
+| `src/human_memory/utils/bootstrap.py` | Bootstrap prompt + endpoint schemas — single source of truth for agent onboarding |
 
 ## Files to Skip
 
@@ -175,7 +178,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 | Decision | Constraint |
 |----------|------------|
 | "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
-| Phase ordering | Phases 1–2 complete. Trust Floor (Phase 1 of action plan) complete. Roadmap: Trust Floor (done) -> Agent UX -> Correctness -> Demand Validation -> Platform Readiness -> Scale. |
+| Phase ordering | Phases 1–2 complete. Trust Floor (Phase 1) and Agent UX (Phase 2) of action plan complete. Roadmap: Trust Floor (done) -> Agent UX (done) -> Correctness -> Demand Validation -> Platform Readiness -> Scale. |
 | Adversarial review principle | Fix trust issues -> Validate demand -> Then build features. Do not build new features before Phase 4 (demand validation) of the action plan. |
 | Trust Lever Principle | Prefix scoping is a human-controlled trust lever, not a default restriction. Full namespace access for trusted agents is intentional — narrow scoping is for untrusted/single-purpose agents. Never assume minimal access is more correct than full access. |
 
@@ -211,7 +214,9 @@ tests/
 │   ├── test_jwks_service.py             # JWKS fetcher: cache, cooldown, error handling
 │   ├── test_replay_guard.py             # JTI replay guard: thread safety, expiry, prune
 │   ├── test_schema_migration.py         # Schema v2→v3 migration: AC tables + prefix scoping
-│   └── test_schema_version.py           # Schema versioning system
+│   ├── test_schema_version.py           # Schema versioning system
+│   ├── test_bootstrap.py               # Bootstrap prompt content, endpoint schemas, response shape
+│   └── test_migration_paths.py          # Migration from v1/v2/v3 → current; prevents startup crashes
 └── integration/
     ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes, prefix scoping,
     │                                    #   namespace isolation, revoked tokens, quotas, search, briefing
