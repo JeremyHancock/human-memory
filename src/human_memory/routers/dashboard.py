@@ -14,6 +14,7 @@ from human_memory.services import (
     namespace_service,
     token_service,
 )
+from human_memory.utils.bootstrap import get_bootstrap_prompt
 from human_memory.utils.csrf import generate_csrf_token, verify_csrf
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -214,26 +215,7 @@ async def audit_page(
 @router.get("/setup", response_class=HTMLResponse)
 async def setup_guide(request: Request, account=Depends(_require_session)):
     """Setup guide with bootstrap prompt."""
-    bootstrap_prompt = f"""You have access to Human Memory — a human-owned persistent workspace that survives across sessions and agents.
-
-Use the token provided in your configuration to call the Human Memory API:
-
-- POST {settings.BASE_URL}/memory/store   — store a JSON document at a key
-- POST {settings.BASE_URL}/memory/retrieve — retrieve a document by exact key
-- POST {settings.BASE_URL}/memory/list     — list keys by prefix (metadata only, not values)
-
-All requests require Authorization: Bearer <your-token>.
-
-Always use keys in this exact format:
-{{category}}/{{project-or-workflow}}/{{artifact}}
-Examples:
-- travel/miami-2026/plan
-- research/paper-v3/draft
-- workflow/abc123/index   ← manifest pointing to other steps
-
-First move: call POST {settings.BASE_URL}/memory/list with no prefix to see what is already stored.
-
-If you do not have a token, ask the human to create a Personal Access Token from their Human Memory dashboard."""
+    bootstrap_prompt = get_bootstrap_prompt()
 
     return templates.TemplateResponse(
         request,

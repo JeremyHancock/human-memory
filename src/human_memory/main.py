@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 from human_memory.config import VERSION, settings
 from human_memory.database import get_connection, init_database
+from human_memory.utils.bootstrap import get_bootstrap_response
 from human_memory.mcp_server import router as mcp_router
 from human_memory.middleware.replay_guard import replay_guard
 from human_memory.routers import admin, auth, dashboard, integration, memory
@@ -334,28 +335,5 @@ async def health():
 
 @app.get("/bootstrap")
 async def bootstrap_prompt():
-    """Return the bootstrap prompt as plain text."""
-    prompt = f"""You have access to Human Memory — a human-owned persistent workspace that survives across sessions and agents.
-
-Use the token provided in your configuration to call the Human Memory API:
-
-- POST {settings.BASE_URL}/memory/briefing  — get a structured summary of what's in memory (start here)
-- POST {settings.BASE_URL}/memory/store     — store a JSON document at a key
-- POST {settings.BASE_URL}/memory/retrieve  — retrieve a document by exact key
-- POST {settings.BASE_URL}/memory/list      — list keys by prefix (metadata only, not values)
-- POST {settings.BASE_URL}/memory/search    — full-text search across your memories (requires memory:search scope)
-
-All requests require Authorization: Bearer <your-token>.
-
-Always use keys in this exact format:
-{{category}}/{{project-or-workflow}}/{{artifact}}
-Examples:
-- travel/miami-2026/plan
-- research/paper-v3/draft
-- workflow/abc123/index   ← manifest pointing to other steps
-
-First move: call POST {settings.BASE_URL}/memory/briefing to see what is already stored and orient yourself.
-
-If you do not have a token, ask the human to create a Personal Access Token from their Human Memory dashboard at {settings.BASE_URL}/dashboard"""
-
-    return {"prompt": prompt}
+    """Return the bootstrap prompt and endpoint schemas for agent onboarding."""
+    return get_bootstrap_response()
