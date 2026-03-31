@@ -9,9 +9,7 @@ __pycache__/
 dist/
 build/
 .DS_Store
+.coverage
 
-# Superseded design docs (v2 + strategic-direction are the source of truth)
-docs/design/human-memory-design-notes.md
-docs/design/human-memory-service-design-v1.md
-docs/design/human-memory-service-design-v1.1.md
-docs/design/human-memory-independence-proposal.md
+# Archived docs (superseded/historical — kept locally for reference)
+docs/archive/
