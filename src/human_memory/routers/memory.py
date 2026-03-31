@@ -1,16 +1,22 @@
 """Memory API routes: POST /memory/store, /memory/retrieve, /memory/list (Step 5)."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 
 from human_memory.middleware.auth_middleware import require_scope
 from human_memory.middleware.rate_limiter import check_rate_limit
 from human_memory.models.auth import TokenClaims
 from human_memory.models.memory import (
+    BriefingResponse,
     ListRequest,
+    ListResponse,
     RetrieveRequest,
+    RetrieveResponseFound,
+    RetrieveResponseNotFound,
     SearchRequest,
+    SearchResponse,
     StoreRequest,
+    StoreResponse,
 )
 from human_memory.services.memory_service import MemoryOperationError
 from human_memory.services import memory_service
@@ -18,13 +24,20 @@ from human_memory.services import memory_service
 router = APIRouter(prefix="/memory", tags=["memory"])
 
 
-@router.post("/store")
+def _set_rate_limit_headers(response: Response, info: dict) -> None:
+    response.headers["X-RateLimit-Limit"] = str(info["limit"])
+    response.headers["X-RateLimit-Remaining"] = str(info["remaining"])
+
+
+@router.post("/store", response_model=StoreResponse)
 async def store(
     request: StoreRequest,
+    response: Response,
     claims: TokenClaims = Depends(require_scope("memory:store")),
 ):
     """Create or replace a JSON document at a key."""
-    check_rate_limit(claims.sub, "store")
+    rate_info = check_rate_limit(claims.sub, "store")
+    _set_rate_limit_headers(response, rate_info)
 
     try:
         result = memory_service.store(
@@ -45,13 +58,15 @@ async def store(
         )
 
 
-@router.post("/retrieve")
+@router.post("/retrieve", response_model=RetrieveResponseFound | RetrieveResponseNotFound)
 async def retrieve(
     request: RetrieveRequest,
+    response: Response,
     claims: TokenClaims = Depends(require_scope("memory:retrieve")),
 ):
     """Retrieve a document by exact key. Returns 200 with found: true/false, never 404."""
-    check_rate_limit(claims.sub, "retrieve")
+    rate_info = check_rate_limit(claims.sub, "retrieve")
+    _set_rate_limit_headers(response, rate_info)
 
     try:
         result = memory_service.retrieve(
@@ -69,13 +84,15 @@ async def retrieve(
         )
 
 
-@router.post("/list")
+@router.post("/list", response_model=ListResponse)
 async def list_keys(
     request: ListRequest,
+    response: Response,
     claims: TokenClaims = Depends(require_scope("memory:list")),
 ):
     """List keys with optional prefix filter. Returns metadata only, never values."""
-    check_rate_limit(claims.sub, "list")
+    rate_info = check_rate_limit(claims.sub, "list")
+    _set_rate_limit_headers(response, rate_info)
 
     try:
         result = memory_service.list_keys(
@@ -95,13 +112,15 @@ async def list_keys(
         )
 
 
-@router.post("/search")
+@router.post("/search", response_model=SearchResponse)
 async def search(
     request: SearchRequest,
+    response: Response,
     claims: TokenClaims = Depends(require_scope("memory:search")),
 ):
     """Full-text search across namespace. Returns snippets, never full values."""
-    check_rate_limit(claims.sub, "search")
+    rate_info = check_rate_limit(claims.sub, "search")
+    _set_rate_limit_headers(response, rate_info)
 
     try:
         result = memory_service.search(
@@ -120,12 +139,14 @@ async def search(
         )
 
 
-@router.post("/briefing")
+@router.post("/briefing", response_model=BriefingResponse)
 async def get_briefing(
+    response: Response,
     claims: TokenClaims = Depends(require_scope("memory:list")),
 ):
     """Namespace briefing for agent context injection. Returns structured summary."""
-    check_rate_limit(claims.sub, "list")
+    rate_info = check_rate_limit(claims.sub, "list")
+    _set_rate_limit_headers(response, rate_info)
 
     result = memory_service.briefing(
         namespace_id=claims.sub,
