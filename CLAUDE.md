@@ -10,9 +10,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 1: Complete.** Standalone service with PAT-only auth.
 
-**Phase 1.5: Complete.** See `docs/phase-1.5-plan.md`.
+**Phase 1.5: Complete.** (Plan archived in `docs/archive/phase-1.5-plan.md`.)
 
-**Phase 2: Complete.** AgentCafe integration — dual auth (PAT + AC artifact JWT), integration endpoints. See `docs/phase-2-integration-notes.md` for implementation experience.
+**Phase 2: Complete.** AgentCafe integration — dual auth (PAT + AC artifact JWT), integration endpoints. See `docs/integration/phase-2-integration-notes.md` for implementation experience.
 
 **PAT Prefix Scoping: Complete.** Tokens can carry optional `prefixes` array restricting access to specific key prefixes. store/retrieve reject with 403; list/search/briefing silently filter. Schema v3 migration.
 
@@ -123,24 +123,19 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `src/human_memory/routers/memory.py` | HTTP layer for memory endpoints |
 | `src/human_memory/routers/integration.py` | AC integration endpoints (account lifecycle, revocation) |
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
-| `docs/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
+| `docs/integration/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
 | `src/human_memory/utils/csrf.py` | CSRF protection — shared `verify_csrf` dependency used by both auth and dashboard routers |
 
 ## Files to Skip
 
 | Path | Why |
 |------|-----|
-| `docs/design/human-memory-service-design-v1*.md` | Archived, superseded by v2 |
-| `docs/design/human-memory-ux-flows.md` | Pending rewrite, not current |
-| `docs/design/human-memory-design-notes.md` | Historical review notes (rounds 1-6) |
-| `docs/early-proposals/` | Pre-adversarial designs, historical only |
+| `docs/archive/` | All superseded/stale docs. Gitignored, local-only. |
 | `docs/reviews/round7/` | Adversarial review, resolved and folded into v2 |
 | `docs/reviews/round8/` | Decision-forcing round. Key decisions extracted into "Design Decisions" section above. |
 | `docs/reviews/round9/` | Passport contract — paused, waiting on AC design. Key constraint: AC defines integration, not HM. |
-| `docs/implementation-plan.md` | **Stale.** Phase 1 implementation plan (2026-03-14). Historical reference only. |
-| `docs/phase-1.5-plan.md` | **Stale.** Phase 1.5 plan — all steps complete. Historical reference only. |
 
-If you need the design spec, read `docs/design/human-memory-service-design-v2.md` sections 6 (API), 8 (Storage), and 9 (Keys). Skip the rest unless specifically asked.
+If you need the design spec, read `docs/design/service-design-v2.md` sections 6 (API), 8 (Storage), and 9 (Keys). Skip the rest unless specifically asked.
 
 ## Design Decisions That Constrain Implementation
 
