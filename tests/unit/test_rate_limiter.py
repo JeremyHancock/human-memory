@@ -7,16 +7,18 @@ class TestSlidingWindowRateLimiter:
     def test_allows_within_limit(self):
         limiter = SlidingWindowRateLimiter()
         for _ in range(60):
-            assert limiter.check("ns_test", "store") is None
+            info = limiter.check("ns_test", "store")
+            assert info["retry_after"] is None
 
     def test_blocks_over_limit(self):
         limiter = SlidingWindowRateLimiter()
         for _ in range(60):
             limiter.check("ns_test", "store")
 
-        retry_after = limiter.check("ns_test", "store")
-        assert retry_after is not None
-        assert retry_after >= 1
+        info = limiter.check("ns_test", "store")
+        assert info["retry_after"] is not None
+        assert info["retry_after"] >= 1
+        assert info["remaining"] == 0
 
     def test_different_namespaces_independent(self):
         limiter = SlidingWindowRateLimiter()
@@ -24,7 +26,8 @@ class TestSlidingWindowRateLimiter:
             limiter.check("ns_a", "store")
 
         # ns_a is full, but ns_b should be fine
-        assert limiter.check("ns_b", "store") is None
+        info = limiter.check("ns_b", "store")
+        assert info["retry_after"] is None
 
     def test_different_operations_independent(self):
         limiter = SlidingWindowRateLimiter()
@@ -32,4 +35,14 @@ class TestSlidingWindowRateLimiter:
             limiter.check("ns_test", "store")
 
         # store is full, but retrieve should be fine
-        assert limiter.check("ns_test", "retrieve") is None
+        info = limiter.check("ns_test", "retrieve")
+        assert info["retry_after"] is None
+
+    def test_returns_limit_and_remaining(self):
+        limiter = SlidingWindowRateLimiter()
+        info = limiter.check("ns_test", "store")
+        assert info["limit"] == 60
+        assert info["remaining"] == 59
+
+        info = limiter.check("ns_test", "store")
+        assert info["remaining"] == 58

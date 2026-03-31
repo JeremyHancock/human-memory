@@ -21,6 +21,7 @@ from human_memory.utils.bootstrap import get_bootstrap_response
 from human_memory.mcp_server import router as mcp_router
 from human_memory.middleware.replay_guard import replay_guard
 from human_memory.routers import admin, auth, dashboard, integration, memory
+from human_memory.services import account_service, token_service
 from human_memory.services.token_service import flush_last_used
 from human_memory.utils.crypto import generate_rsa_keypair
 
@@ -83,8 +84,14 @@ async def _wal_checkpoint_loop():
             )
             with _counter_lock:
                 _last_checkpoint_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            # Cleanup expired replay guard entries
+            # Cleanup expired entries
             pruned = await loop.run_in_executor(None, replay_guard.cleanup_expired)
+            sessions_cleaned = await loop.run_in_executor(
+                None, account_service.cleanup_expired_sessions
+            )
+            revocations_pruned = await loop.run_in_executor(
+                None, token_service.prune_expired_revocations
+            )
             log.info(
                 "wal_checkpoint",
                 mode="passive",
@@ -92,6 +99,8 @@ async def _wal_checkpoint_loop():
                 log_frames=log_frames,
                 checkpointed=checkpointed,
                 replay_jti_pruned=pruned,
+                sessions_cleaned=sessions_cleaned,
+                revocations_pruned=revocations_pruned,
             )
         except Exception:
             log.exception("wal_checkpoint_failed")

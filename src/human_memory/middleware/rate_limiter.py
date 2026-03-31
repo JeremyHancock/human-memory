@@ -25,8 +25,8 @@ class SlidingWindowRateLimiter:
         }
         return limits.get(operation, 60)
 
-    def check(self, namespace_id: str, operation: str) -> int | None:
-        """Check rate limit. Returns None if allowed, or seconds to wait if exceeded."""
+    def check(self, namespace_id: str, operation: str) -> dict:
+        """Check rate limit. Returns dict with limit, remaining, and retry_after (None if allowed)."""
         key = f"{namespace_id}:{operation}"
         limit = self._get_limit(operation)
         now = time.monotonic()
@@ -43,27 +43,36 @@ class SlidingWindowRateLimiter:
                 # Calculate retry-after
                 oldest = timestamps[0]
                 retry_after = int(oldest + window - now) + 1
-                return max(1, retry_after)
+                return {
+                    "limit": limit,
+                    "remaining": 0,
+                    "retry_after": max(1, retry_after),
+                }
 
             # Allow request
             timestamps.append(now)
-            return None
+            return {
+                "limit": limit,
+                "remaining": limit - len(timestamps),
+                "retry_after": None,
+            }
 
 
 # Module-level singleton
 rate_limiter = SlidingWindowRateLimiter()
 
 
-def check_rate_limit(namespace_id: str, operation: str) -> None:
-    """Check rate limit and raise 429 if exceeded."""
-    retry_after = rate_limiter.check(namespace_id, operation)
-    if retry_after is not None:
+def check_rate_limit(namespace_id: str, operation: str) -> dict:
+    """Check rate limit and raise 429 if exceeded. Returns limit info for headers."""
+    info = rate_limiter.check(namespace_id, operation)
+    if info["retry_after"] is not None:
         raise HTTPException(
             status_code=429,
             detail={
                 "error": "rate_limited",
                 "detail": f"Rate limit exceeded for {operation}",
-                "retry_after": retry_after,
+                "retry_after": info["retry_after"],
             },
-            headers={"Retry-After": str(retry_after)},
+            headers={"Retry-After": str(info["retry_after"])},
         )
+    return info

@@ -35,6 +35,10 @@ class TestMemoryStoreAPI:
         data = r.json()
         assert data["status"] == "stored"
         assert data["revision"] == 1
+        assert "X-RateLimit-Limit" in r.headers
+        assert "X-RateLimit-Remaining" in r.headers
+        assert int(r.headers["X-RateLimit-Limit"]) > 0
+        assert int(r.headers["X-RateLimit-Remaining"]) >= 0
 
     def test_store_with_metadata(self, authed_client):
         client, _ = authed_client
