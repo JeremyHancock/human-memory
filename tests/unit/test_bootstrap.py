@@ -51,7 +51,13 @@ class TestEndpointSchemas:
     def test_all_memory_endpoints_present(self):
         schemas = get_endpoint_schemas()
         paths = [s["path"] for s in schemas]
-        for endpoint in ["/memory/briefing", "/memory/store", "/memory/retrieve", "/memory/list", "/memory/search"]:
+        for endpoint in [
+            "/memory/briefing",
+            "/memory/store",
+            "/memory/retrieve",
+            "/memory/list",
+            "/memory/search",
+        ]:
             assert any(endpoint in p for p in paths), f"Missing {endpoint}"
 
     def test_each_endpoint_has_required_fields(self):
