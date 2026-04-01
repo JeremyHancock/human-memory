@@ -35,6 +35,17 @@ class TestStore:
         doc = retrieve(ns, "test/doc")
         assert doc["metadata"] == {"producer": "test"}
 
+    def test_store_returns_content_hash(self, test_account):
+        """Store response includes SHA-256 hash of canonical JSON."""
+        import hashlib
+
+        ns = test_account["namespace_id"]
+        result = store(ns, "test/hash", {"b": 2, "a": 1})
+        assert "content_sha256" in result
+        # Canonical JSON: keys sorted, compact separators
+        expected = hashlib.sha256(b'{"a":1,"b":2}').hexdigest()
+        assert result["content_sha256"] == expected
+
     def test_store_canonicalizes_json(self, test_account):
         ns = test_account["namespace_id"]
         store(ns, "test/doc", {"b": 2, "a": 1})

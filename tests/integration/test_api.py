@@ -299,7 +299,7 @@ class TestNamespaceIsolationHTTP:
         token_str, _, _ = create_pat(
             account_id=acct["id"],
             namespace_id=acct["namespace_id"],
-            scopes=["memory:store", "memory:retrieve", "memory:list"],
+            scopes=["memory:store", "memory:retrieve", "memory:list", "memory:search"],
             name=f"pat-{email}",
         )
         return token_str, acct
@@ -345,6 +345,73 @@ class TestNamespaceIsolationHTTP:
         assert r.status_code == 200
         assert r.json()["total_count"] == 0
         assert r.json()["keys"] == []
+
+    def test_delete_isolated(self, client):
+        """Deleting a key in namespace A does not affect namespace B."""
+        token_a, acct_a = self._make_authed_token("eve@example.com")
+        token_b, _ = self._make_authed_token("frank@example.com")
+
+        # Both users store at the same key
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        client.post("/memory/store", json={"key": "shared/deleteme", "value": {"v": 1}})
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        client.post("/memory/store", json={"key": "shared/deleteme", "value": {"v": 2}})
+
+        # Delete via service layer (delete is human-only, not in API)
+        from human_memory.services.memory_service import delete_key
+
+        delete_key(acct_a["namespace_id"], "shared/deleteme")
+
+        # Eve's doc is gone
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        r = client.post("/memory/retrieve", json={"key": "shared/deleteme"})
+        assert r.json()["found"] is False
+
+        # Frank's doc is untouched
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        r = client.post("/memory/retrieve", json={"key": "shared/deleteme"})
+        assert r.json()["found"] is True
+        assert r.json()["value"]["v"] == 2
+
+    def test_search_isolated(self, client):
+        """Search results are confined to the caller's namespace."""
+        token_a, _ = self._make_authed_token("gina@example.com")
+        token_b, _ = self._make_authed_token("hank@example.com")
+
+        # Gina stores a searchable document
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        client.post(
+            "/memory/store",
+            json={"key": "test/secret", "value": {"content": "classified zebra data"}},
+        )
+
+        # Hank searches for Gina's content
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        r = client.post("/memory/search", json={"query": "zebra"})
+        assert r.status_code == 200
+        assert r.json()["total_results"] == 0
+
+    def test_briefing_isolated(self, client):
+        """Briefing only reflects the caller's namespace."""
+        token_a, _ = self._make_authed_token("iris@example.com")
+        token_b, _ = self._make_authed_token("jack@example.com")
+
+        # Iris stores 3 documents
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        for i in range(3):
+            client.post("/memory/store", json={"key": f"iris/doc{i}", "value": i})
+
+        # Jack's briefing should show 0 documents
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        r = client.post("/memory/briefing", json={})
+        assert r.status_code == 200
+        assert r.json()["total_documents"] == 0
+
+        # Iris's briefing should show 3 documents
+        client.headers["Authorization"] = f"Bearer {token_a}"
+        r = client.post("/memory/briefing", json={})
+        assert r.status_code == 200
+        assert r.json()["total_documents"] == 3
 
 
 class TestRevokedTokenHTTP:
