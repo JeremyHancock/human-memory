@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # Admin
     ADMIN_API_KEY: str = ""
     BACKUP_PATH: str = "data/backups"
+    BACKUP_INTERVAL_SECONDS: int = 86400  # 24 hours
+    BACKUP_MAX_COUNT: int = 7  # Keep last N backups, delete older ones
     WAL_CHECKPOINT_INTERVAL_SECONDS: int = 300
 
     # Logging

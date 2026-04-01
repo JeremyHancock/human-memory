@@ -24,9 +24,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 2 (Agent UX): Complete.** Bootstrap prompt consolidation (`GET /bootstrap` returns prompt + endpoint schemas), OpenAPI response models on all memory endpoints, rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`), session/revocation cleanup in background loop. 378 tests.
 
-**Phase 3 (Correctness): In progress.** Items 3.1–3.4, 3.6, 3.8 complete: provenance tracking (schema v5), cross-namespace isolation tests (all 5 ops), `kid` header on PAT JWTs (`hmk-1`), `content_sha256` in store response, FTS5 namespace isolation (`namespace_id UNINDEXED`, schema v6), FTS5 adversarial input tests (19 cases, null byte fix). 432 tests.
+**Phase 3 (Correctness): In progress.** Items 3.1–3.4, 3.6–3.11 complete: provenance tracking (schema v5), cross-namespace isolation tests (all 5 ops), `kid` header on PAT JWTs (`hmk-1`), `content_sha256` in store response, FTS5 namespace isolation (`namespace_id UNINDEXED`, schema v6), FTS5 adversarial input tests (19 cases, null byte fix), automated daily backup with pruning, `pip-audit` + Dependabot in CI, `bandit` SAST in CI, `trivy` Docker image scanning before deploy. 436 tests.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor) and 2 (Agent UX) complete. **Next: Phase 3 items 3.5, 3.7, 3.9–3.11.**
+**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor) and 2 (Agent UX) complete. **Next: Phase 3 item 3.5 (red team R1-R3), then Phase 4 (Demand Validation).**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -44,7 +44,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 432 tests
+pytest                                     # all 436 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```

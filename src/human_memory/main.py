@@ -21,6 +21,7 @@ from human_memory.utils.bootstrap import get_bootstrap_response
 from human_memory.mcp_server import router as mcp_router
 from human_memory.middleware.replay_guard import replay_guard
 from human_memory.routers import admin, auth, dashboard, integration, memory
+from human_memory.routers.admin import prune_old_backups, run_backup
 from human_memory.services import account_service, token_service
 from human_memory.services.token_service import flush_last_used
 from human_memory.utils.crypto import generate_rsa_keypair
@@ -119,6 +120,24 @@ async def _last_used_flush_loop():
             log.exception("last_used_flush_failed")
 
 
+async def _backup_loop():
+    """Background task: automated daily database backup with pruning."""
+    loop = asyncio.get_running_loop()
+    while True:
+        await asyncio.sleep(settings.BACKUP_INTERVAL_SECONDS)
+        try:
+            result = await loop.run_in_executor(None, run_backup)
+            pruned = await loop.run_in_executor(None, prune_old_backups, settings.BACKUP_MAX_COUNT)
+            log.info(
+                "automated_backup",
+                path=result["path"],
+                size_bytes=result["size_bytes"],
+                pruned_count=pruned,
+            )
+        except Exception:  # pylint: disable=broad-except
+            log.exception("automated_backup_failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Application startup and shutdown."""
@@ -161,6 +180,7 @@ async def lifespan(_app: FastAPI):
     _app_start_time = _time.monotonic()
     checkpoint_task = asyncio.create_task(_wal_checkpoint_loop())
     last_used_task = asyncio.create_task(_last_used_flush_loop())
+    backup_task = asyncio.create_task(_backup_loop())
 
     log.info(
         "startup_complete",
@@ -178,12 +198,17 @@ async def lifespan(_app: FastAPI):
     # Cancel background tasks
     checkpoint_task.cancel()
     last_used_task.cancel()
+    backup_task.cancel()
     try:
         await checkpoint_task
     except asyncio.CancelledError:
         pass
     try:
         await last_used_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await backup_task
     except asyncio.CancelledError:
         pass
 

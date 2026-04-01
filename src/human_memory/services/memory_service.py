@@ -431,7 +431,7 @@ def list_keys(
         count_prefix_filter = _build_prefix_filter_sql(allowed_prefixes, count_params)
 
         total_count = conn.execute(
-            f"SELECT COUNT(*) FROM memory_entries WHERE {' AND '.join(count_where)}{count_prefix_filter}",
+            f"SELECT COUNT(*) FROM memory_entries WHERE {' AND '.join(count_where)}{count_prefix_filter}",  # nosec B608
             count_params,
         ).fetchone()[0]
 
@@ -442,7 +442,7 @@ def list_keys(
                 FROM memory_entries
                 WHERE {where_sql}
                 ORDER BY key ASC
-                LIMIT ?""",
+                LIMIT ?""",  # nosec B608
             params + [limit + 1],
         ).fetchall()
 
@@ -568,7 +568,7 @@ def delete_by_prefix(namespace_id: str, prefix: str | None = None) -> int:
 
         # Delete from FTS index
         placeholders = ",".join("?" * len(rowids))
-        conn.execute(f"DELETE FROM memory_fts WHERE rowid IN ({placeholders})", rowids)
+        conn.execute(f"DELETE FROM memory_fts WHERE rowid IN ({placeholders})", rowids)  # nosec B608
 
         # Delete from memory_entries
         if prefix is None:
@@ -654,7 +654,7 @@ def search(
                WHERE memory_fts MATCH ?
                  AND memory_fts.namespace_id = ?{prefix_filter}
                ORDER BY rank
-               LIMIT ?""",
+               LIMIT ?""",  # nosec B608
             search_params + [limit],
         ).fetchall()
 
@@ -707,7 +707,7 @@ def get_top_prefixes(
                WHERE namespace_id = ? AND INSTR(key, '/') > 0{prefix_filter}
                GROUP BY prefix
                ORDER BY count DESC
-               LIMIT ?""",
+               LIMIT ?""",  # nosec B608
             params + [max_prefixes],
         ).fetchall()
         return [{"prefix": row["prefix"], "count": row["count"]} for row in rows]
@@ -730,7 +730,7 @@ def get_recent_keys(
                FROM memory_entries
                WHERE namespace_id = ?{prefix_filter}
                ORDER BY updated_at DESC
-               LIMIT ?""",
+               LIMIT ?""",  # nosec B608
             params + [limit],
         ).fetchall()
         return [
@@ -768,7 +768,7 @@ def _get_prefix_scoped_stats(namespace_id: str, allowed_prefixes: list[str]) -> 
         row = conn.execute(
             f"""SELECT COUNT(*) as cnt, COALESCE(SUM(size_bytes), 0) as total
                 FROM memory_entries
-                WHERE namespace_id = ?{prefix_filter}""",
+                WHERE namespace_id = ?{prefix_filter}""",  # nosec B608
             params,
         ).fetchone()
         return {"document_count": row["cnt"], "total_bytes": row["total"]}

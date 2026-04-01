@@ -68,11 +68,11 @@
 | 3.4 | ~~FTS5 namespace isolation~~ | M | `database.py`, `services/memory_service.py` | **DONE.** `namespace_id UNINDEXED` in FTS5 table. Schema v6 migration rebuilds index. Search filters on `memory_fts.namespace_id` directly. |
 | 3.5 | Red team R1-R3 | M | Test execution | Execute remaining red team scenarios: R1 (prompt injection), R2 (search snippet exfiltration — needs search-only PAT), R3 (index hijacking). Document findings. |
 | 3.6 | ~~FTS5 adversarial input tests~~ | S | `tests/unit/test_search.py` | **DONE.** 19 adversarial tests: null bytes, FTS5 operators, quotes, Unicode (CJK/emoji/RTL), long queries, SQL injection, column filters. Fixed null byte bug. |
-| 3.7 | Automated daily backup | S | `main.py` background loop | Background task calls backup logic daily. Currently backup is manual-only. |
+| 3.7 | ~~Automated daily backup~~ | S | `main.py` background loop | **DONE.** `_backup_loop()` runs every 24h, reuses `run_backup()` from admin router, auto-prunes to last 7 backups. Config: `BACKUP_INTERVAL_SECONDS`, `BACKUP_MAX_COUNT`. 4 tests. |
 | 3.8 | ~~Content hash in store response~~ | S | `services/memory_service.py` | **DONE.** `content_sha256` in store response + StoreResponse model. Test verifies correctness. |
-| 3.9 | Dependency vulnerability scanning in CI | S | `.github/workflows/ci.yml`, `.github/dependabot.yml` | Add `pip-audit` to CI pipeline. Add Dependabot for automated dependency update PRs. |
-| 3.10 | Static security analysis in CI | S | `.github/workflows/ci.yml` | Add `bandit` SAST scan to CI. Flag common Python security issues (hardcoded secrets, SQL injection patterns, unsafe deserialization). |
-| 3.11 | Docker image scanning | S | `.github/workflows/ci.yml` | Add `trivy` container scan before deploy. Catch OS-level and pip dependency CVEs in the built image. |
+| 3.9 | ~~Dependency vulnerability scanning in CI~~ | S | `.github/workflows/ci.yml`, `.github/dependabot.yml` | **DONE.** `pip-audit` in CI security job. Dependabot for weekly pip + GitHub Actions updates. Pinned `cryptography>=46.0.6` (CVE-2026-34073). |
+| 3.10 | ~~Static security analysis in CI~~ | S | `.github/workflows/ci.yml` | **DONE.** `bandit` SAST scan in CI security job. Config in `pyproject.toml` (skips B101, B105). `# nosec B608` on 7 parameterized SQL queries (false positives). |
+| 3.11 | ~~Docker image scanning~~ | S | `.github/workflows/ci.yml` | **DONE.** `trivy` scans built Docker image for HIGH/CRITICAL CVEs. Deploy job depends on scan passing. |
 
 **Acceptance criteria:**
 - Every memory entry records creating/modifying token JTI

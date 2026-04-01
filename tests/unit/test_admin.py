@@ -82,3 +82,54 @@ class TestNamespaceFreeze:
                 token_jti="pat_test",
             )
         assert exc_info.value.error_code == "namespace_frozen"
+
+
+class TestBackupFunctions:
+    """Test run_backup and prune_old_backups."""
+
+    def test_run_backup_creates_file(self, monkeypatch, tmp_path):
+        """run_backup creates an atomic database copy."""
+        from human_memory.routers.admin import run_backup
+
+        monkeypatch.setattr(admin_router_module.settings, "BACKUP_PATH", str(tmp_path / "bak"))
+        result = run_backup()
+        assert result["size_bytes"] > 0
+        assert "human_memory_" in result["path"]
+
+    def test_prune_old_backups_keeps_max(self, monkeypatch, tmp_path):
+        """prune_old_backups deletes the oldest backups beyond max_count."""
+        from human_memory.routers.admin import prune_old_backups
+
+        backup_dir = tmp_path / "bak"
+        backup_dir.mkdir()
+        monkeypatch.setattr(admin_router_module.settings, "BACKUP_PATH", str(backup_dir))
+
+        # Create 5 fake backups
+        for i in range(5):
+            (backup_dir / f"human_memory_2026010{i}T000000Z.db").write_bytes(b"x")
+
+        pruned = prune_old_backups(3)
+        assert pruned == 2
+        remaining = list(backup_dir.glob("human_memory_*.db"))
+        assert len(remaining) == 3
+
+    def test_prune_old_backups_noop_under_max(self, monkeypatch, tmp_path):
+        """prune_old_backups does nothing when count <= max."""
+        from human_memory.routers.admin import prune_old_backups
+
+        backup_dir = tmp_path / "bak"
+        backup_dir.mkdir()
+        monkeypatch.setattr(admin_router_module.settings, "BACKUP_PATH", str(backup_dir))
+
+        (backup_dir / "human_memory_20260101T000000Z.db").write_bytes(b"x")
+        pruned = prune_old_backups(3)
+        assert pruned == 0
+
+    def test_prune_old_backups_no_dir(self, monkeypatch, tmp_path):
+        """prune_old_backups returns 0 if backup dir doesn't exist."""
+        from human_memory.routers.admin import prune_old_backups
+
+        monkeypatch.setattr(
+            admin_router_module.settings, "BACKUP_PATH", str(tmp_path / "nonexistent")
+        )
+        assert prune_old_backups(3) == 0
