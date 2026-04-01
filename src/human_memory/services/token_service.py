@@ -96,7 +96,7 @@ def create_pat(
     if prefixes is not None:
         claims["prefixes"] = sorted(prefixes)
 
-    token_str = jwt.encode(claims, _get_private_key(), algorithm="RS256")
+    token_str = jwt.encode(claims, _get_private_key(), algorithm="RS256", headers={"kid": "hmk-1"})
 
     expires_at_iso = exp.strftime("%Y-%m-%dT%H:%M:%SZ")
 

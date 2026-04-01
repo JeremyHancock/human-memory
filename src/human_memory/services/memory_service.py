@@ -1,6 +1,7 @@
 """Core memory operations: store, retrieve, list (Step 5)."""
 
 import base64
+import hashlib
 import json
 import uuid
 from typing import Any
@@ -297,11 +298,14 @@ def store(
     finally:
         conn.close()
 
+    content_sha256 = hashlib.sha256(canonical_json.encode()).hexdigest()
+
     return {
         "status": "stored",
         "key": key,
         "revision": new_revision,
         "size_bytes": size_bytes,
+        "content_sha256": content_sha256,
     }
 
 

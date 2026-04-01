@@ -61,6 +61,18 @@ class TestCreatePAT:
                 expires_in_days=0,
             )
 
+    def test_kid_header_present(self, test_account):
+        """PAT JWTs include a kid header for future key rotation."""
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="kid-test",
+        )
+        header = pyjwt.get_unverified_header(token_str)
+        assert header["kid"] == "hmk-1"
+        assert header["alg"] == "RS256"
+
     def test_pat_stored_in_db(self, test_account):
         _, jti, _ = create_pat(
             account_id=test_account["id"],

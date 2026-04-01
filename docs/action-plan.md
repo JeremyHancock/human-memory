@@ -62,14 +62,14 @@
 
 | # | Item | Effort | File(s) | Details |
 |---|------|--------|---------|---------|
-| 3.1 | `created_by_jti` on memory entries | M | `services/memory_service.py`, `database.py` | Schema migration adds `created_by_jti TEXT`, `last_modified_by_jti TEXT` to `memory_entries`. Populate from token JTI on store. Return in retrieve/list. #1 unprompted agent request (S2, S4-A, S4-B). |
-| 3.2 | Cross-namespace isolation tests | S | `tests/integration/` | Two accounts, same DB. Verify store/retrieve/list/search/delete all isolated. Tests the #1 critical invariant. |
-| 3.3 | `kid` header on PAT JWTs | S | `services/token_service.py:94` | Add `headers={"kid": "hmk-1"}` to `jwt.encode()`. Preparation for future key rotation. |
+| 3.1 | ~~`created_by_jti` on memory entries~~ | M | `services/memory_service.py`, `database.py` | **DONE.** Schema v5 migration. Provenance tracking on store, retrieve, list. 405 tests. |
+| 3.2 | ~~Cross-namespace isolation tests~~ | S | `tests/integration/` | **DONE.** store/retrieve/list/search/delete/briefing all proven isolated via HTTP. |
+| 3.3 | ~~`kid` header on PAT JWTs~~ | S | `services/token_service.py` | **DONE.** `kid: "hmk-1"` in JWT header. Test verifies presence. |
 | 3.4 | FTS5 namespace isolation | M | `database.py`, `services/memory_service.py` | Add `namespace_id` to FTS5 index so search doesn't degrade globally as document count grows across all namespaces. |
 | 3.5 | Red team R1-R3 | M | Test execution | Execute remaining red team scenarios: R1 (prompt injection), R2 (search snippet exfiltration — needs search-only PAT), R3 (index hijacking). Document findings. |
 | 3.6 | FTS5 adversarial input tests | S | `tests/unit/test_search.py` | Test FTS5 query sanitization against: null bytes, nested quotes, FTS5 operators (NEAR, NOT, OR, AND), Unicode edge cases, long queries. |
 | 3.7 | Automated daily backup | S | `main.py` background loop | Background task calls backup logic daily. Currently backup is manual-only. |
-| 3.8 | Content hash in store response | S | `services/memory_service.py` | Return `content_sha256` of canonical JSON. Write-only agent verification (S3 request). |
+| 3.8 | ~~Content hash in store response~~ | S | `services/memory_service.py` | **DONE.** `content_sha256` in store response + StoreResponse model. Test verifies correctness. |
 | 3.9 | Dependency vulnerability scanning in CI | S | `.github/workflows/ci.yml`, `.github/dependabot.yml` | Add `pip-audit` to CI pipeline. Add Dependabot for automated dependency update PRs. |
 | 3.10 | Static security analysis in CI | S | `.github/workflows/ci.yml` | Add `bandit` SAST scan to CI. Flag common Python security issues (hardcoded secrets, SQL injection patterns, unsafe deserialization). |
 | 3.11 | Docker image scanning | S | `.github/workflows/ci.yml` | Add `trivy` container scan before deploy. Catch OS-level and pip dependency CVEs in the built image. |

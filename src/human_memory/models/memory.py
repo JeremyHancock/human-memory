@@ -38,6 +38,7 @@ class StoreResponse(BaseModel):
     key: str
     revision: int
     size_bytes: int
+    content_sha256: str
 
 
 class RetrieveResponseFound(BaseModel):
