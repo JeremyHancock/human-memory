@@ -1,5 +1,6 @@
 """SQLite database setup, connection management, schema initialization, and migrations."""
 
+import json
 import sqlite3
 import structlog
 from pathlib import Path
@@ -87,7 +88,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
-    key, value_text, metadata_text
+    key, value_text, metadata_text, namespace_id UNINDEXED
 );
 
 CREATE TABLE IF NOT EXISTS replay_jti (
@@ -179,11 +180,39 @@ def _migrate_v4_to_v5(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE memory_entries ADD COLUMN last_modified_by_jti TEXT DEFAULT NULL")
 
 
+def _migrate_v5_to_v6(conn: sqlite3.Connection) -> None:
+    """Rebuild FTS5 index with namespace_id UNINDEXED for namespace-scoped search."""
+    conn.execute("DROP TABLE IF EXISTS memory_fts")
+    conn.execute("""
+        CREATE VIRTUAL TABLE memory_fts USING fts5(
+            key, value_text, metadata_text, namespace_id UNINDEXED
+        )
+    """)
+    # Rebuild the FTS index from memory_entries
+    old_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        "SELECT rowid, key, value_json, metadata_json, namespace_id FROM memory_entries"
+    ).fetchall()
+    conn.row_factory = old_factory
+    for row in rows:
+        value = json.loads(row["value_json"]) if row["value_json"] else None
+        metadata = json.loads(row["metadata_json"]) if row["metadata_json"] else None
+        value_text = extract_text_from_json(value)
+        meta_text = extract_text_from_json(metadata) if metadata else ""
+        conn.execute(
+            "INSERT INTO memory_fts(rowid, key, value_text, metadata_text, namespace_id) "
+            "VALUES(?, ?, ?, ?, ?)",
+            (row["rowid"], row["key"], value_text, meta_text, row["namespace_id"]),
+        )
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
     (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
     (3, "PAT prefix scoping", _migrate_v2_to_v3),
     (4, "Audit seq column and replay guard persistence", _migrate_v3_to_v4),
     (5, "Provenance tracking: created_by_jti and last_modified_by_jti", _migrate_v4_to_v5),
+    (6, "FTS5 namespace isolation: rebuild with namespace_id UNINDEXED", _migrate_v5_to_v6),
 ]
 
 

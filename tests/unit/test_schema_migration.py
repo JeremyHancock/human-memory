@@ -42,7 +42,7 @@ def test_migration_records_latest_version():
     conn = get_connection()
     try:
         row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-        assert row[0] == 5
+        assert row[0] == 6
     finally:
         conn.close()
 
