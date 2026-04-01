@@ -746,7 +746,7 @@ class TestBulkDeleteHTTP:
         csrf_token = generate_csrf_token(session["session_id"])
         return client, csrf_token
 
-    def test_bulk_delete_with_prefix(self, test_account, authed_client):
+    def test_bulk_delete_with_prefix(self, authed_client):
         client, account = authed_client
 
         # Store docs via API
@@ -770,7 +770,7 @@ class TestBulkDeleteHTTP:
         r = client.post("/memory/retrieve", json={"key": "work/notes"})
         assert r.json()["found"] is True
 
-    def test_bulk_delete_all(self, test_account, authed_client):
+    def test_bulk_delete_all(self, authed_client):
         client, account = authed_client
 
         client.post("/memory/store", json={"key": "aaa/doc", "value": {"v": 1}})
@@ -797,7 +797,7 @@ class TestBulkDeleteHTTP:
         # Should fail CSRF (no session) — 403
         assert r.status_code == 403
 
-    def test_browse_page_renders_with_data(self, test_account, authed_client):
+    def test_browse_page_renders_with_data(self, authed_client):
         """Browse page should render without template errors (catches Jinja2 syntax issues)."""
         client, account = authed_client
         client.post("/memory/store", json={"key": "test/doc", "value": {"v": 1}})
@@ -834,7 +834,7 @@ class TestCSRFProtection:
         csrf_token = generate_csrf_token(session["session_id"])
         return client, csrf_token, session["session_id"]
 
-    def test_post_without_csrf_token_returns_403(self, test_account, authed_client):
+    def test_post_without_csrf_token_returns_403(self, authed_client):
         """POST with session but no CSRF token → 403."""
         _, account = authed_client
         dc, _, _ = self._session_client(account)
@@ -842,7 +842,7 @@ class TestCSRFProtection:
         r = dc.post("/auth/logout", follow_redirects=False)
         assert r.status_code == 403
 
-    def test_post_with_wrong_csrf_token_returns_403(self, test_account, authed_client):
+    def test_post_with_wrong_csrf_token_returns_403(self, authed_client):
         """POST with session + wrong CSRF token → 403."""
         _, account = authed_client
         dc, _, _ = self._session_client(account)
@@ -853,7 +853,7 @@ class TestCSRFProtection:
         )
         assert r.status_code == 403
 
-    def test_post_with_valid_csrf_token_succeeds(self, test_account, authed_client):
+    def test_post_with_valid_csrf_token_succeeds(self, authed_client):
         """POST with session + correct CSRF token → success (303 redirect for logout)."""
         _, account = authed_client
         dc, csrf, _ = self._session_client(account)
@@ -864,7 +864,7 @@ class TestCSRFProtection:
         )
         assert r.status_code == 303
 
-    def test_get_sets_csrf_cookie(self, test_account, authed_client):
+    def test_get_sets_csrf_cookie(self, authed_client):
         """GET with session should set hm_csrf cookie."""
         _, account = authed_client
         dc, expected_csrf, _ = self._session_client(account)
@@ -874,9 +874,9 @@ class TestCSRFProtection:
         assert "hm_csrf" in r.cookies
         assert r.cookies["hm_csrf"] == expected_csrf
 
-    def test_csrf_via_header(self, test_account, authed_client):
+    def test_csrf_via_header(self, authed_client):
         """CSRF token sent via X-CSRF-Token header should also work."""
-        client, account = authed_client
+        _client, account = authed_client
         dc, csrf, _ = self._session_client(account)
         # Create a token first so we can revoke it
         r = dc.post(

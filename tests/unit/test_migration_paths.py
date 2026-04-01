@@ -196,12 +196,12 @@ class TestMigrateFromV1:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v4(self, tmp_path, monkeypatch):
+    def test_migrates_to_v5(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 4
+        assert _get_version(db_path) == 5
 
     def test_adds_ac_tables(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
@@ -244,12 +244,12 @@ class TestMigrateFromV2:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v4(self, tmp_path, monkeypatch):
+    def test_migrates_to_v5(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
         _create_v2_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 4
+        assert _get_version(db_path) == 5
 
     def test_adds_prefixes_json(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
@@ -279,12 +279,12 @@ class TestMigrateFromV3:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v4(self, tmp_path, monkeypatch):
+    def test_migrates_to_v5(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
         _create_v3_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 4
+        assert _get_version(db_path) == 5
 
     def test_adds_seq_column_and_index(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
@@ -300,6 +300,85 @@ class TestMigrateFromV3:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
         assert "replay_jti" in _get_tables(db_path)
+
+
+def _create_v4_db(db_path: str) -> None:
+    """Create a database at schema version 4 (seq column + replay_jti added)."""
+    _create_v3_db(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("ALTER TABLE audit_log ADD COLUMN seq INTEGER")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_audit_namespace_seq ON audit_log(namespace_id, seq DESC)"
+        )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS replay_jti (
+                jti TEXT PRIMARY KEY,
+                expires_at REAL NOT NULL
+            )
+        """)
+        conn.execute("INSERT INTO schema_version (version) VALUES (4)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestMigrateFromV4:
+    """Simulate a database at v4 (no provenance columns on memory_entries)."""
+
+    def test_init_database_succeeds(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v4.db")
+        _create_v4_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+    def test_migrates_to_v5(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v4.db")
+        _create_v4_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        assert _get_version(db_path) == 5
+
+    def test_adds_provenance_columns(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v4.db")
+        _create_v4_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        cols = _get_columns(db_path, "memory_entries")
+        assert "created_by_jti" in cols
+        assert "last_modified_by_jti" in cols
+
+    def test_existing_entries_have_null_provenance(self, tmp_path, monkeypatch):
+        """Pre-existing memory entries should have NULL provenance after migration."""
+        db_path = str(tmp_path / "v4_data.db")
+        _create_v4_db(db_path)
+
+        # Insert a memory entry before migration
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "INSERT INTO memory_entries (id, namespace_id, key, value_json, revision, size_bytes) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                ("mem_old", "ns_test", "test/old", '{"v":1}', 1, 7),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "SELECT created_by_jti, last_modified_by_jti FROM memory_entries WHERE id = ?",
+                ("mem_old",),
+            ).fetchone()
+            assert row["created_by_jti"] is None
+            assert row["last_modified_by_jti"] is None
+        finally:
+            conn.close()
 
 
 class TestMigrateWithExistingData:
@@ -345,7 +424,7 @@ class TestMigrateWithExistingData:
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 4
+        assert _get_version(db_path) == 5
         # Second call should be a no-op
         init_database()
-        assert _get_version(db_path) == 4
+        assert _get_version(db_path) == 5

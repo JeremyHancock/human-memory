@@ -87,7 +87,7 @@ async def send_magic_link_email(to_email: str, magic_link: str) -> bool:
                         attempt=attempt,
                         error=last_error,
                     )
-        except Exception as exc:
+        except (httpx.HTTPError, OSError, ValueError) as exc:
             last_error = str(exc)
             log.warning(
                 "magic_link_email_attempt_failed",

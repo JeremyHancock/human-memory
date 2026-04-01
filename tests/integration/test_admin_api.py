@@ -1,4 +1,5 @@
 """Integration tests for admin API endpoints."""
+# pylint: disable=redefined-outer-name
 
 from pathlib import Path
 
@@ -21,7 +22,7 @@ def admin_client(client, monkeypatch, tmp_path):
 class TestAdminEndpoints:
     """Test admin API endpoints via HTTP."""
 
-    def test_backup_creates_valid_copy(self, admin_client, tmp_path):
+    def test_backup_creates_valid_copy(self, admin_client):
         """POST /admin/backup creates a DB copy."""
         resp = admin_client.post("/admin/backup")
         assert resp.status_code == 200
@@ -31,7 +32,7 @@ class TestAdminEndpoints:
         backup_path = Path(data["path"])
         assert backup_path.exists()
 
-    def test_backup_is_valid_sqlite(self, admin_client, tmp_path):
+    def test_backup_is_valid_sqlite(self, admin_client):
         """The backup file is a valid SQLite database."""
         import sqlite3
 
@@ -141,7 +142,7 @@ class TestObservabilityCounters:
 
     def test_store_increments_counter(self, authed_client):
         """A store request increments the store operation counter."""
-        client, account = authed_client
+        client, _account = authed_client
         before = client.get("/health").json()["operations"].get("store", 0)
         client.post("/memory/store", json={"key": "test/obs/doc", "value": {"a": 1}})
         after = client.get("/health").json()["operations"].get("store", 0)
@@ -149,7 +150,7 @@ class TestObservabilityCounters:
 
     def test_retrieve_increments_counter(self, authed_client):
         """A retrieve request increments the retrieve operation counter."""
-        client, account = authed_client
+        client, _account = authed_client
         before = client.get("/health").json()["operations"].get("retrieve", 0)
         client.post("/memory/retrieve", json={"key": "test/obs/doc"})
         after = client.get("/health").json()["operations"].get("retrieve", 0)

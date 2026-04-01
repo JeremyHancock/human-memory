@@ -1,4 +1,5 @@
 """Shared test fixtures: temp database, keys, test client."""
+# pylint: disable=redefined-outer-name
 
 from pathlib import Path
 
@@ -36,10 +37,10 @@ def isolated_env(tmp_path, monkeypatch):
     import human_memory.services.token_service as ts
 
     monkeypatch.setattr(ts, "settings", new_settings)
-    ts._key_cache["private"] = None
-    ts._key_cache["public"] = None
-    with ts._last_used_lock:
-        ts._last_used_buffer.clear()
+    ts._key_cache["private"] = None  # pylint: disable=protected-access
+    ts._key_cache["public"] = None  # pylint: disable=protected-access
+    with ts._last_used_lock:  # pylint: disable=protected-access
+        ts._last_used_buffer.clear()  # pylint: disable=protected-access
 
     import human_memory.main as main_mod
 
@@ -78,7 +79,7 @@ def test_pat(test_account):
     """Create a test PAT with all scopes. Returns (token_str, jti, account)."""
     from human_memory.services.token_service import create_pat
 
-    token_str, jti, expires_at = create_pat(
+    token_str, jti, _expires_at = create_pat(
         account_id=test_account["id"],
         namespace_id=test_account["namespace_id"],
         scopes=["memory:store", "memory:retrieve", "memory:list"],
@@ -93,7 +94,7 @@ def prefix_scoped_pat(test_account):
     """Create a PAT scoped to travel/ prefix with all scopes. Returns (token_str, jti, account)."""
     from human_memory.services.token_service import create_pat
 
-    token_str, jti, expires_at = create_pat(
+    token_str, jti, _expires_at = create_pat(
         account_id=test_account["id"],
         namespace_id=test_account["namespace_id"],
         scopes=["memory:store", "memory:retrieve", "memory:list", "memory:search"],
@@ -115,6 +116,6 @@ def client():
 @pytest.fixture
 def authed_client(client, test_pat):
     """Test client with Authorization header set."""
-    token_str, jti, account = test_pat
+    token_str, _jti, account = test_pat
     client.headers["Authorization"] = f"Bearer {token_str}"
     return client, account

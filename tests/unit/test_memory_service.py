@@ -425,6 +425,60 @@ class TestBulkDelete:
         assert result["total_count"] == 0
 
 
+class TestProvenance:
+    """Tests for created_by_jti and last_modified_by_jti tracking (3.1)."""
+
+    def test_store_sets_created_by_jti(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "prov/doc", {"v": 1}, token_jti="pat_creator")
+        doc = retrieve(ns, "prov/doc")
+        assert doc["created_by_jti"] == "pat_creator"
+        assert doc["last_modified_by_jti"] == "pat_creator"
+
+    def test_update_preserves_created_by_jti(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "prov/doc", {"v": 1}, token_jti="pat_creator")
+        store(ns, "prov/doc", {"v": 2}, token_jti="pat_updater")
+        doc = retrieve(ns, "prov/doc")
+        assert doc["created_by_jti"] == "pat_creator"
+        assert doc["last_modified_by_jti"] == "pat_updater"
+
+    def test_multiple_updates_track_last_modifier(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "prov/doc", {"v": 1}, token_jti="pat_a")
+        store(ns, "prov/doc", {"v": 2}, token_jti="pat_b")
+        store(ns, "prov/doc", {"v": 3}, token_jti="pat_c")
+        doc = retrieve(ns, "prov/doc")
+        assert doc["created_by_jti"] == "pat_a"
+        assert doc["last_modified_by_jti"] == "pat_c"
+
+    def test_store_without_jti_sets_null(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "prov/nojti", {"v": 1})
+        doc = retrieve(ns, "prov/nojti")
+        assert doc["created_by_jti"] is None
+        assert doc["last_modified_by_jti"] is None
+
+    def test_list_includes_provenance(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "prov/list-a", {"v": 1}, token_jti="pat_x")
+        store(ns, "prov/list-b", {"v": 2}, token_jti="pat_y")
+        result = list_keys(ns, prefix="prov/list")
+        assert len(result["keys"]) == 2
+        for entry in result["keys"]:
+            assert "created_by_jti" in entry
+            assert "last_modified_by_jti" in entry
+        jtis = {e["key"]: e["created_by_jti"] for e in result["keys"]}
+        assert jtis["prov/list-a"] == "pat_x"
+        assert jtis["prov/list-b"] == "pat_y"
+
+    def test_retrieve_not_found_has_no_provenance(self, test_account):
+        ns = test_account["namespace_id"]
+        doc = retrieve(ns, "prov/missing")
+        assert doc["found"] is False
+        assert "created_by_jti" not in doc
+
+
 class TestStoreAtomicity:
     """Verify store() writes memory entry, namespace stats, and audit atomically."""
 

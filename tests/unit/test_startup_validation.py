@@ -19,7 +19,7 @@ class TestStartupValidation:
             # Use asyncio to enter the context manager
             import asyncio
 
-            asyncio.get_event_loop().run_until_complete(gen.__aenter__())
+            asyncio.get_event_loop().run_until_complete(gen.__aenter__())  # pylint: disable=no-member
 
         assert exc_info.value.code == 1
 
@@ -30,7 +30,7 @@ class TestStartupValidation:
         resp = client.get("/health")
         assert resp.status_code == 200
 
-    def test_custom_secret_key_allowed_in_production(self, monkeypatch, client):
+    def test_custom_secret_key_allowed_in_production(self, monkeypatch, client):  # pylint: disable=unused-argument
         """Service starts fine with a custom SECRET_KEY in any environment."""
         # The test client fixture uses a non-default SECRET_KEY.
         # If we get here, startup succeeded.
