@@ -1,4 +1,5 @@
 """End-to-end tests for AC artifact auth path through memory endpoints."""
+# pylint: disable=redefined-outer-name
 
 import hashlib
 import json
@@ -23,15 +24,15 @@ def art_keys():
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_key = private_key.public_key()
     kid = "art_inttest001"
-    jwks_fetcher._inject_key(kid, public_key)
+    jwks_fetcher._inject_key(kid, public_key)  # pylint: disable=protected-access
     yield private_key, public_key, kid
-    jwks_fetcher._clear()
+    jwks_fetcher._clear()  # pylint: disable=protected-access
 
 
 @pytest.fixture(autouse=True)
 def clear_replay():
     yield
-    replay_guard._clear()
+    replay_guard._clear()  # pylint: disable=protected-access
 
 
 @pytest.fixture
@@ -55,7 +56,7 @@ def ac_env(monkeypatch):
 
 
 @pytest.fixture
-def ac_binding(ac_env):
+def ac_binding(ac_env):  # pylint: disable=unused-argument
     """Create an AC-brokered account via integration endpoint, return (hash, namespace_id)."""
     ac_hash = "c" * 64
     from human_memory.services import account_service
@@ -287,7 +288,7 @@ class TestNamespaceIsolation:
         """AC-brokered user and PAT user have separate namespaces."""
         private_key, _, kid = art_keys
         ac_hash, ns_id = ac_binding
-        pat_client, pat_account = authed_client
+        pat_client, _pat_account = authed_client
 
         # PAT user stores a doc
         pat_client.post("/memory/store", json={"key": "test/pat/secret", "value": {"secret": True}})
@@ -307,7 +308,7 @@ class TestNamespaceIsolation:
         assert resp.status_code == 200
         assert resp.json()["found"] is False
 
-    def test_two_ac_users_isolated(self, client, art_keys, ac_env):
+    def test_two_ac_users_isolated(self, client, art_keys, ac_env):  # pylint: disable=unused-argument
         """Two different AC-brokered users don't see each other's data."""
         private_key, _, kid = art_keys
 
@@ -373,7 +374,7 @@ class TestNamespaceIsolation:
 class TestPATRegression:
     def test_pat_still_works(self, authed_client):
         """PAT auth path remains fully functional."""
-        client, account = authed_client
+        client, _account = authed_client
         resp = client.post(
             "/memory/store", json={"key": "test/pat/regression", "value": {"works": True}}
         )

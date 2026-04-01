@@ -59,7 +59,7 @@ def validate_artifact(
     try:
         unverified_header = pyjwt.get_unverified_header(token_str)
     except pyjwt.exceptions.DecodeError:
-        raise _artifact_error(401, "artifact_invalid", "Malformed artifact JWT")
+        raise _artifact_error(401, "artifact_invalid", "Malformed artifact JWT") from None
 
     kid = unverified_header.get("kid")
     if not kid:
@@ -98,19 +98,23 @@ def validate_artifact(
             leeway=5,
         )
     except pyjwt.ExpiredSignatureError:
-        raise _artifact_error(401, "artifact_expired", "Artifact has expired")
+        raise _artifact_error(401, "artifact_expired", "Artifact has expired") from None
     except pyjwt.InvalidAudienceError:
         raise _artifact_error(
             403, "artifact_audience_mismatch", "Artifact audience does not match this service"
-        )
+        ) from None
     except pyjwt.InvalidIssuerError:
-        raise _artifact_error(403, "artifact_issuer_mismatch", "Artifact issuer is not agentcafe")
+        raise _artifact_error(
+            403, "artifact_issuer_mismatch", "Artifact issuer is not agentcafe"
+        ) from None
     except pyjwt.InvalidSignatureError:
-        raise _artifact_error(401, "artifact_invalid", "Artifact signature verification failed")
+        raise _artifact_error(
+            401, "artifact_invalid", "Artifact signature verification failed"
+        ) from None
     except pyjwt.MissingRequiredClaimError as e:
-        raise _artifact_error(401, "artifact_invalid", f"Missing required claim: {e}")
+        raise _artifact_error(401, "artifact_invalid", f"Missing required claim: {e}") from None
     except pyjwt.PyJWTError:
-        raise _artifact_error(401, "artifact_invalid", "Artifact validation failed")
+        raise _artifact_error(401, "artifact_invalid", "Artifact validation failed") from None
 
     jti = payload.get("jti")
 

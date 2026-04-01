@@ -37,16 +37,16 @@ class TestReplayGuard:
 
     def test_prune_removes_expired_entries(self):
         guard = ReplayGuard()
-        guard._PRUNE_INTERVAL = 1  # Prune on every call for testing
+        guard._PRUNE_INTERVAL = 1  # pylint: disable=protected-access
 
         guard.check_and_record("jti_old")
         # Manually age the entry
-        for k in guard._seen:
-            guard._seen[k] = time.monotonic() - 100
+        for k in guard._seen:  # pylint: disable=protected-access
+            guard._seen[k] = time.monotonic() - 100  # pylint: disable=protected-access
 
         # Next call triggers prune and should succeed
         assert guard.check_and_record("jti_new") is True
-        assert "jti_old" not in guard._seen
+        assert "jti_old" not in guard._seen  # pylint: disable=protected-access
 
     def test_thread_safety(self):
         guard = ReplayGuard()
@@ -71,7 +71,7 @@ class TestReplayGuard:
         guard.check_and_record("jti_clear")
         assert guard.check_and_record("jti_clear") is False
 
-        guard._clear()
+        guard._clear()  # pylint: disable=protected-access
         assert guard.check_and_record("jti_clear") is True
 
 
@@ -167,7 +167,7 @@ class TestReplayGuardPersistence:
         guard = ReplayGuard()
         guard.check_and_record("jti_clear_db")
 
-        guard._clear()
+        guard._clear()  # pylint: disable=protected-access
 
         conn = get_connection()
         try:

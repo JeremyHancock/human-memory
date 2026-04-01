@@ -60,7 +60,7 @@ class JWKSFetcher:
             resp = httpx.get(settings.AC_JWKS_URL, timeout=5.0)
             resp.raise_for_status()
             jwks = resp.json()
-        except Exception:
+        except (httpx.HTTPError, ValueError, KeyError):
             log.warning("jwks_fetch_failed", url=settings.AC_JWKS_URL)
             return
 
@@ -75,7 +75,7 @@ class JWKSFetcher:
                 public_key = RSAAlgorithm.from_jwk(json.dumps(jwk))
                 if isinstance(public_key, RSAPublicKey):
                     new_keys[key_id] = public_key
-            except Exception:
+            except (ValueError, KeyError):
                 log.warning("jwks_key_parse_failed", kid=key_id)
 
         if new_keys:

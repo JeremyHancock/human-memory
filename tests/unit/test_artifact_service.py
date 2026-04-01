@@ -1,4 +1,5 @@
 """Tests for AC artifact JWT validation (one test per MUST check from Artifact 1 §6.1)."""
+# pylint: disable=redefined-outer-name
 
 import hashlib
 import json
@@ -25,16 +26,16 @@ def art_keys():
     public_key = private_key.public_key()
     kid = "art_test001"
     # Inject into JWKS fetcher so validation can find it
-    jwks_fetcher._inject_key(kid, public_key)
+    jwks_fetcher._inject_key(kid, public_key)  # pylint: disable=protected-access
     yield private_key, public_key, kid
-    jwks_fetcher._clear()
+    jwks_fetcher._clear()  # pylint: disable=protected-access
 
 
 @pytest.fixture(autouse=True)
 def clear_replay_guard():
     """Reset replay guard between tests."""
     yield
-    replay_guard._clear()
+    replay_guard._clear()  # pylint: disable=protected-access
 
 
 @pytest.fixture
@@ -123,7 +124,7 @@ class TestValidArtifact:
 
 
 class TestSignatureValidation:
-    def test_malformed_jwt_rejected(self, art_keys, ac_binding):
+    def test_malformed_jwt_rejected(self, art_keys, ac_binding):  # pylint: disable=unused-argument
         with pytest.raises(Exception) as exc_info:
             validate_artifact("not-a-jwt", "POST", "/memory/store", BODY_BYTES)
         assert exc_info.value.status_code == 401

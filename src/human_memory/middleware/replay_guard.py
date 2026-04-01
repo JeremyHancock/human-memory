@@ -4,6 +4,7 @@ In-memory store with 60-second TTL, backed by SQLite for crash persistence.
 Thread-safe via Lock. Same singleton pattern as SlidingWindowRateLimiter.
 """
 
+import sqlite3
 import time
 import threading
 import structlog
@@ -66,7 +67,7 @@ class ReplayGuard:
                     conn.commit()
                 finally:
                     conn.close()
-            except Exception:
+            except sqlite3.Error:
                 log.warning("replay_guard_db_error", jti=jti)
                 # Fall through to in-memory only if DB unavailable
 
@@ -93,7 +94,7 @@ class ReplayGuard:
                 return cursor.rowcount
             finally:
                 conn.close()
-        except Exception:
+        except sqlite3.Error:
             log.warning("replay_guard_cleanup_error")
             return 0
 
@@ -109,7 +110,7 @@ class ReplayGuard:
                 conn.commit()
             finally:
                 conn.close()
-        except Exception:
+        except sqlite3.Error:
             pass
 
 

@@ -46,6 +46,8 @@ class RetrieveResponseFound(BaseModel):
     revision: int
     value: Any
     size_bytes: int
+    created_by_jti: str | None = None
+    last_modified_by_jti: str | None = None
     updated_at: str
     metadata: dict[str, Any] | None = None
 
@@ -59,6 +61,8 @@ class ListKeyEntry(BaseModel):
     key: str
     revision: int
     size_bytes: int
+    created_by_jti: str | None = None
+    last_modified_by_jti: str | None = None
     updated_at: str
     metadata: dict[str, Any] | None = None
 

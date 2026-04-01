@@ -38,11 +38,11 @@ def test_migration_creates_revoked_consent_refs():
 
 
 def test_migration_records_latest_version():
-    """Schema version should be 4 after all migrations."""
+    """Schema version should be 5 after all migrations."""
     conn = get_connection()
     try:
         row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-        assert row[0] == 4
+        assert row[0] == 5
     finally:
         conn.close()
 
@@ -93,6 +93,18 @@ def test_migration_v3_adds_prefixes_json_column():
         cols = conn.execute("PRAGMA table_info(personal_access_tokens)").fetchall()
         col_names = {c["name"] for c in cols}
         assert "prefixes_json" in col_names
+    finally:
+        conn.close()
+
+
+def test_migration_v5_adds_provenance_columns():
+    """Migration v5 adds created_by_jti and last_modified_by_jti to memory_entries."""
+    conn = get_connection()
+    try:
+        cols = conn.execute("PRAGMA table_info(memory_entries)").fetchall()
+        col_names = {c["name"] for c in cols}
+        assert "created_by_jti" in col_names
+        assert "last_modified_by_jti" in col_names
     finally:
         conn.close()
 

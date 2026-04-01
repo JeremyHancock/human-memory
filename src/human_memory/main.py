@@ -74,7 +74,7 @@ def _sync_wal_checkpoint(mode: str = "PASSIVE") -> tuple[int, int, int]:
 
 async def _wal_checkpoint_loop():
     """Background task: periodic WAL checkpoint."""
-    global _last_checkpoint_time
+    global _last_checkpoint_time  # pylint: disable=global-statement
     loop = asyncio.get_running_loop()
     while True:
         await asyncio.sleep(settings.WAL_CHECKPOINT_INTERVAL_SECONDS)
@@ -102,7 +102,7 @@ async def _wal_checkpoint_loop():
                 sessions_cleaned=sessions_cleaned,
                 revocations_pruned=revocations_pruned,
             )
-        except Exception:
+        except Exception:  # pylint: disable=broad-except
             log.exception("wal_checkpoint_failed")
 
 
@@ -115,14 +115,14 @@ async def _last_used_flush_loop():
             count = await loop.run_in_executor(None, flush_last_used)
             if count > 0:
                 log.debug("last_used_flushed", count=count)
-        except Exception:
+        except Exception:  # pylint: disable=broad-except
             log.exception("last_used_flush_failed")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Application startup and shutdown."""
-    global _app_start_time
+    global _app_start_time  # pylint: disable=global-statement
 
     log.info("starting_human_memory", version=VERSION)
 
@@ -191,7 +191,7 @@ async def lifespan(_app: FastAPI):
     try:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, flush_last_used)
-    except Exception:
+    except Exception:  # pylint: disable=broad-except
         log.exception("shutdown_last_used_flush_failed")
 
     # Final WAL checkpoint on shutdown
@@ -216,7 +216,7 @@ async def lifespan(_app: FastAPI):
                 log_frames=log_frames,
                 checkpointed=checkpointed,
             )
-    except Exception:
+    except Exception:  # pylint: disable=broad-except
         log.exception("shutdown_wal_checkpoint_failed")
 
     log.info("shutting_down")

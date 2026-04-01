@@ -70,6 +70,9 @@
 | 3.6 | FTS5 adversarial input tests | S | `tests/unit/test_search.py` | Test FTS5 query sanitization against: null bytes, nested quotes, FTS5 operators (NEAR, NOT, OR, AND), Unicode edge cases, long queries. |
 | 3.7 | Automated daily backup | S | `main.py` background loop | Background task calls backup logic daily. Currently backup is manual-only. |
 | 3.8 | Content hash in store response | S | `services/memory_service.py` | Return `content_sha256` of canonical JSON. Write-only agent verification (S3 request). |
+| 3.9 | Dependency vulnerability scanning in CI | S | `.github/workflows/ci.yml`, `.github/dependabot.yml` | Add `pip-audit` to CI pipeline. Add Dependabot for automated dependency update PRs. |
+| 3.10 | Static security analysis in CI | S | `.github/workflows/ci.yml` | Add `bandit` SAST scan to CI. Flag common Python security issues (hardcoded secrets, SQL injection patterns, unsafe deserialization). |
+| 3.11 | Docker image scanning | S | `.github/workflows/ci.yml` | Add `trivy` container scan before deploy. Catch OS-level and pip dependency CVEs in the built image. |
 
 **Acceptance criteria:**
 - Every memory entry records creating/modifying token JTI
@@ -80,6 +83,10 @@
 - FTS5 handles all adversarial inputs without 500s
 - Daily automated backups running
 - Store response includes content hash
+- CI fails on known-vulnerable dependencies (`pip-audit`)
+- CI fails on high-severity SAST findings (`bandit`)
+- Docker image scanned for CVEs before deploy (`trivy`)
+- Dependabot opens PRs for outdated dependencies weekly
 
 ---
 
@@ -175,7 +182,7 @@ Phases 2 and 3 can run in parallel after Phase 1. Phase 4 requires 1+2. Phase 5 
 |-------|-------|----------|-----------|
 | 1: Trust Floor | 7 | 1-2 weeks | 5S + 1M + 1S |
 | 2: Agent UX & Docs | 9 | 1-2 weeks | 7S + 2M |
-| 3: Correctness | 8 | 2-3 weeks | 4S + 4M |
+| 3: Correctness | 11 | 2-3 weeks | 7S + 4M |
 | 4: Validation | 6 | 3-5 weeks | 1S + 3M + 1L + 1M |
 | 5: Platform | 8 | 6-8 weeks | 2S + 3M + 2L + 1S |
 | 6: Scale | 6 | 8+ weeks | 3M + 3L |

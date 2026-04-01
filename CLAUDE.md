@@ -24,7 +24,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 2 (Agent UX): Complete.** Bootstrap prompt consolidation (`GET /bootstrap` returns prompt + endpoint schemas), OpenAPI response models on all memory endpoints, rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`), session/revocation cleanup in background loop. 378 tests.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor) and 2 (Agent UX) complete. **Next: Phase 3 (Correctness — red team R1-R3).**
+**Phase 3 (Correctness): In progress.** Item 3.1 complete: provenance tracking (`created_by_jti`, `last_modified_by_jti`) on memory entries. Schema v5 migration. Retrieve and list return provenance fields. 405 tests.
+
+**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor) and 2 (Agent UX) complete. **Next: Phase 3 items 3.2–3.11.**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -42,7 +44,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 378 tests
+pytest                                     # all 405 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -108,7 +110,7 @@ AC artifact auth maps `human-memory:X` scopes → `memory:X` scopes (e.g. `human
 
 ## Database Schema (10 tables + 1 FTS)
 
-`accounts`, `memory_entries`, `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `schema_version`, `ac_namespace_bindings`, `revoked_consent_refs`, `memory_fts` (FTS5 virtual table)
+`accounts`, `memory_entries` (with `created_by_jti`/`last_modified_by_jti` provenance), `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `schema_version`, `ac_namespace_bindings`, `revoked_consent_refs`, `memory_fts` (FTS5 virtual table)
 
 Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 

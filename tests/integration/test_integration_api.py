@@ -1,4 +1,5 @@
 """Integration tests for AC integration endpoints (account-check, account-create, revoke)."""
+# pylint: disable=redefined-outer-name
 
 import pytest
 

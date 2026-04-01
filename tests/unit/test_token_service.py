@@ -138,7 +138,7 @@ class TestRevokeToken:
 
 class TestPATPrefixes:
     def test_create_with_prefixes(self, test_account):
-        token_str, jti, _ = create_pat(
+        token_str, _jti, _ = create_pat(
             account_id=test_account["id"],
             namespace_id=test_account["namespace_id"],
             scopes=["memory:store"],

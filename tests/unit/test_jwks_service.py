@@ -4,6 +4,8 @@ import json
 import time
 from unittest.mock import patch, MagicMock
 
+import httpx
+
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
@@ -33,7 +35,7 @@ class TestJWKSFetcher:
         """_inject_key makes the key available via get_key."""
         fetcher = JWKSFetcher()
         _, pub, _ = _make_rsa_keypair()
-        fetcher._inject_key("art_test001", pub)
+        fetcher._inject_key("art_test001", pub)  # pylint: disable=protected-access
         result = fetcher.get_key("art_test001")
         assert result is not None
 
@@ -43,7 +45,7 @@ class TestJWKSFetcher:
         with patch("human_memory.services.jwks_service.httpx.get") as mock_get:
             mock_get.side_effect = Exception("should not be called in cooldown")
             # First call triggers fetch attempt (cooldown not active yet)
-            fetcher._last_refresh_attempt = time.monotonic()  # simulate recent attempt
+            fetcher._last_refresh_attempt = time.monotonic()  # pylint: disable=protected-access
             result = fetcher.get_key("art_unknown")
             assert result is None
             mock_get.assert_not_called()
@@ -51,7 +53,7 @@ class TestJWKSFetcher:
     def test_cache_miss_triggers_fetch(self):
         """An unknown kid triggers a JWKS fetch when cooldown has elapsed."""
         fetcher = JWKSFetcher()
-        _, pub, jwk_dict = _make_rsa_keypair()
+        _, _pub, jwk_dict = _make_rsa_keypair()
         jwks = _make_jwks_response([("art_fetched", jwk_dict)])
 
         mock_resp = MagicMock()
@@ -67,7 +69,7 @@ class TestJWKSFetcher:
         """A cached key within TTL does not trigger a fetch."""
         fetcher = JWKSFetcher()
         _, pub, _ = _make_rsa_keypair()
-        fetcher._inject_key("art_cached", pub)
+        fetcher._inject_key("art_cached", pub)  # pylint: disable=protected-access
 
         with patch("human_memory.services.jwks_service.httpx.get") as mock_get:
             result = fetcher.get_key("art_cached")
@@ -79,7 +81,7 @@ class TestJWKSFetcher:
         fetcher = JWKSFetcher()
         call_count = 0
 
-        def mock_get(*args, **kwargs):
+        def mock_get(*_args, **_kwargs):
             nonlocal call_count
             call_count += 1
             resp = MagicMock()
@@ -98,7 +100,8 @@ class TestJWKSFetcher:
         """JWKS fetch failure returns None gracefully."""
         fetcher = JWKSFetcher()
         with patch(
-            "human_memory.services.jwks_service.httpx.get", side_effect=Exception("network error")
+            "human_memory.services.jwks_service.httpx.get",
+            side_effect=httpx.ConnectError("network error"),
         ):
             result = fetcher.get_key("art_offline")
             assert result is None
@@ -131,13 +134,14 @@ class TestJWKSFetcher:
         """_clear removes all cached keys and resets timestamps."""
         fetcher = JWKSFetcher()
         _, pub, _ = _make_rsa_keypair()
-        fetcher._inject_key("art_clear", pub)
+        fetcher._inject_key("art_clear", pub)  # pylint: disable=protected-access
         assert fetcher.get_key("art_clear") is not None
 
-        fetcher._clear()
+        fetcher._clear()  # pylint: disable=protected-access
         # After clear, cooldown is reset so it would try to fetch — mock it
         with patch(
-            "human_memory.services.jwks_service.httpx.get", side_effect=Exception("no fetch")
+            "human_memory.services.jwks_service.httpx.get",
+            side_effect=httpx.ConnectError("no fetch"),
         ):
             result = fetcher.get_key("art_clear")
             assert result is None

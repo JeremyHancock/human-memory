@@ -154,9 +154,18 @@ def store(
             conn.execute(
                 """UPDATE memory_entries
                    SET value_json = ?, metadata_json = ?, revision = ?,
-                       size_bytes = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                       size_bytes = ?, last_modified_by_jti = ?,
+                       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                    WHERE namespace_id = ? AND key = ?""",
-                (canonical_json, metadata_json, new_revision, size_bytes, namespace_id, key),
+                (
+                    canonical_json,
+                    metadata_json,
+                    new_revision,
+                    size_bytes,
+                    token_jti,
+                    namespace_id,
+                    key,
+                ),
             )
 
             # Sync FTS index (delete old, insert new)
@@ -238,8 +247,9 @@ def store(
             entry_id = f"mem_{uuid.uuid4().hex[:16]}"
             conn.execute(
                 """INSERT INTO memory_entries
-                   (id, namespace_id, key, value_json, metadata_json, revision, size_bytes)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                   (id, namespace_id, key, value_json, metadata_json, revision, size_bytes,
+                    created_by_jti, last_modified_by_jti)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     entry_id,
                     namespace_id,
@@ -248,6 +258,8 @@ def store(
                     metadata_json,
                     new_revision,
                     size_bytes,
+                    token_jti,
+                    token_jti,
                 ),
             )
 
@@ -312,7 +324,8 @@ def retrieve(
     conn = get_connection()
     try:
         row = conn.execute(
-            """SELECT key, value_json, metadata_json, revision, size_bytes, updated_at
+            """SELECT key, value_json, metadata_json, revision, size_bytes,
+                      created_by_jti, last_modified_by_jti, updated_at
                FROM memory_entries WHERE namespace_id = ? AND key = ?""",
             (namespace_id, key),
         ).fetchone()
@@ -348,6 +361,8 @@ def retrieve(
         "revision": row["revision"],
         "value": json.loads(row["value_json"]),
         "size_bytes": row["size_bytes"],
+        "created_by_jti": row["created_by_jti"],
+        "last_modified_by_jti": row["last_modified_by_jti"],
         "updated_at": row["updated_at"],
         "metadata": metadata,
     }
@@ -416,7 +431,8 @@ def list_keys(
 
         # Fetch page + 1 to detect next_cursor
         rows = conn.execute(
-            f"""SELECT key, metadata_json, revision, size_bytes, updated_at
+            f"""SELECT key, metadata_json, revision, size_bytes,
+                       created_by_jti, last_modified_by_jti, updated_at
                 FROM memory_entries
                 WHERE {where_sql}
                 ORDER BY key ASC
@@ -438,6 +454,8 @@ def list_keys(
                     "key": row["key"],
                     "revision": row["revision"],
                     "size_bytes": row["size_bytes"],
+                    "created_by_jti": row["created_by_jti"],
+                    "last_modified_by_jti": row["last_modified_by_jti"],
                     "updated_at": row["updated_at"],
                     "metadata": metadata,
                 }
@@ -761,8 +779,11 @@ def briefing(
 
     Returns a compact structured summary: counts, quota, top prefixes, recent keys.
     """
-    if allowed_prefixes is not None:
-        scoped_stats = _get_prefix_scoped_stats(namespace_id, allowed_prefixes)
+    scoped_stats = (
+        _get_prefix_scoped_stats(namespace_id, allowed_prefixes)
+        if allowed_prefixes is not None
+        else None
+    )
     usage = namespace_service.get_namespace_usage(namespace_id)
     top_prefixes = get_top_prefixes(namespace_id, allowed_prefixes=allowed_prefixes)
     recent_keys = get_recent_keys(namespace_id, allowed_prefixes=allowed_prefixes)
@@ -777,11 +798,9 @@ def briefing(
     )
 
     doc_count = (
-        scoped_stats["document_count"] if allowed_prefixes is not None else usage["document_count"]
+        scoped_stats["document_count"] if scoped_stats is not None else usage["document_count"]
     )
-    total_bytes = (
-        scoped_stats["total_bytes"] if allowed_prefixes is not None else usage["total_bytes"]
-    )
+    total_bytes = scoped_stats["total_bytes"] if scoped_stats is not None else usage["total_bytes"]
 
     return {
         "total_documents": doc_count,

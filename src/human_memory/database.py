@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS memory_entries (
     metadata_json TEXT DEFAULT NULL,
     revision INTEGER NOT NULL DEFAULT 1,
     size_bytes INTEGER NOT NULL,
+    created_by_jti TEXT DEFAULT NULL,
+    last_modified_by_jti TEXT DEFAULT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     UNIQUE(namespace_id, key)
@@ -168,10 +170,20 @@ def _migrate_v3_to_v4(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_v4_to_v5(conn: sqlite3.Connection) -> None:
+    """Add provenance tracking columns to memory_entries."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(memory_entries)").fetchall()}
+    if "created_by_jti" not in columns:
+        conn.execute("ALTER TABLE memory_entries ADD COLUMN created_by_jti TEXT DEFAULT NULL")
+    if "last_modified_by_jti" not in columns:
+        conn.execute("ALTER TABLE memory_entries ADD COLUMN last_modified_by_jti TEXT DEFAULT NULL")
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
     (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
     (3, "PAT prefix scoping", _migrate_v2_to_v3),
     (4, "Audit seq column and replay guard persistence", _migrate_v3_to_v4),
+    (5, "Provenance tracking: created_by_jti and last_modified_by_jti", _migrate_v4_to_v5),
 ]
 
 
@@ -214,10 +226,10 @@ def _run_migrations(db_path: Path) -> None:
                     conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
                     conn.execute("COMMIT")
                     log.info("schema_migration_complete", version=version)
-                except Exception:
+                except Exception:  # pylint: disable=broad-except
                     try:
                         conn.execute("ROLLBACK")
-                    except Exception:
+                    except sqlite3.Error:
                         pass
                     log.exception("schema_migration_failed", version=version)
                     raise
