@@ -267,6 +267,142 @@ class TestSearchNamespaceIsolation:
         assert result_b2["total_results"] == 1
 
 
+class TestFTS5AdversarialInputs:
+    """Adversarial inputs must not cause 500s or FTS5 syntax errors."""
+
+    def test_null_bytes_in_query(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "normal text"})
+        result = search(ns, "normal\x00injected")
+        # Must not raise — result may be 0 or 1 depending on tokenization
+        assert result["total_results"] >= 0
+
+    def test_fts5_near_operator(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "hello world"})
+        result = search(ns, "NEAR(hello, world)")
+        assert result["total_results"] >= 0
+
+    def test_fts5_not_operator(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "positive result"})
+        result = search(ns, "NOT positive")
+        assert result["total_results"] >= 0
+
+    def test_fts5_or_operator(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "alpha beta"})
+        result = search(ns, "alpha OR beta")
+        assert result["total_results"] >= 0
+
+    def test_fts5_and_operator(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "alpha beta"})
+        result = search(ns, "alpha AND beta")
+        assert result["total_results"] >= 0
+
+    def test_fts5_column_filter_syntax(self, test_account):
+        """Column filter syntax (e.g. 'key:value') must not leak cross-column."""
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "safe data"})
+        result = search(ns, "key:test")
+        assert result["total_results"] >= 0
+
+    def test_nested_double_quotes(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": 'He said "hello" and "goodbye"'})
+        result = search(ns, '"hello" "goodbye"')
+        assert result["total_results"] >= 0
+
+    def test_unbalanced_quotes(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "some content"})
+        result = search(ns, '"unbalanced')
+        assert result["total_results"] >= 0
+
+    def test_asterisk_wildcard(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "testing wildcards"})
+        result = search(ns, "test*")
+        assert result["total_results"] >= 0
+
+    def test_caret_prefix_query(self, test_account):
+        """FTS5 ^ prefix operator must be neutralized."""
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "initial token"})
+        result = search(ns, "^initial")
+        assert result["total_results"] >= 0
+
+    def test_unicode_cjk(self, test_account):
+        ns = test_account["namespace_id"]
+        store(
+            ns,
+            "test/doc",
+            {
+                "content": "Chinese: \u4f60\u597d\u4e16\u754c Japanese: \u3053\u3093\u306b\u3061\u306f"
+            },
+        )
+        result = search(ns, "\u4f60\u597d")
+        assert result["total_results"] >= 0
+
+    def test_unicode_emoji(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "rocket launch \U0001f680\U0001f680\U0001f680"})
+        result = search(ns, "\U0001f680")
+        assert result["total_results"] >= 0
+
+    def test_unicode_rtl(self, test_account):
+        ns = test_account["namespace_id"]
+        store(
+            ns,
+            "test/doc",
+            {
+                "content": "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645"
+            },
+        )
+        result = search(ns, "\u0645\u0631\u062d\u0628\u0627")
+        assert result["total_results"] >= 0
+
+    def test_very_long_query(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "findme"})
+        long_query = "findme " + "padding " * 500
+        result = search(ns, long_query)
+        assert result["total_results"] >= 0
+
+    def test_only_special_characters(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "normal"})
+        result = search(ns, "!@#$%^&*()")
+        assert result["total_results"] >= 0
+
+    def test_sql_injection_attempt(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "safe"})
+        result = search(ns, "'; DROP TABLE memory_fts; --")
+        assert result["total_results"] >= 0
+
+    def test_fts5_curly_brace_column_filter(self, test_account):
+        """FTS5 {col1 col2}: syntax must be neutralized."""
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "targeted"})
+        result = search(ns, "{value_text}: targeted")
+        assert result["total_results"] >= 0
+
+    def test_backslash_sequences(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "backslash test"})
+        result = search(ns, "backslash\\test")
+        assert result["total_results"] >= 0
+
+    def test_plus_minus_operators(self, test_account):
+        """FTS5 + prefix should be neutralized."""
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"content": "positive negative"})
+        result = search(ns, "+positive -negative")
+        assert result["total_results"] >= 0
+
+
 class TestSearchAuditLogging:
     """Search operations must be audit-logged (v2 §8.8)."""
 

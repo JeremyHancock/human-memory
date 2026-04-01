@@ -196,12 +196,12 @@ class TestMigrateFromV1:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v5(self, tmp_path, monkeypatch):
+    def test_migrates_to_v6(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 5
+        assert _get_version(db_path) == 6
 
     def test_adds_ac_tables(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
@@ -244,12 +244,12 @@ class TestMigrateFromV2:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v5(self, tmp_path, monkeypatch):
+    def test_migrates_to_v6(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
         _create_v2_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 5
+        assert _get_version(db_path) == 6
 
     def test_adds_prefixes_json(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
@@ -279,12 +279,12 @@ class TestMigrateFromV3:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v5(self, tmp_path, monkeypatch):
+    def test_migrates_to_v6(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
         _create_v3_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 5
+        assert _get_version(db_path) == 6
 
     def test_adds_seq_column_and_index(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
@@ -332,12 +332,12 @@ class TestMigrateFromV4:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v5(self, tmp_path, monkeypatch):
+    def test_migrates_to_v6(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v4.db")
         _create_v4_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 5
+        assert _get_version(db_path) == 6
 
     def test_adds_provenance_columns(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v4.db")
@@ -379,6 +379,76 @@ class TestMigrateFromV4:
             assert row["last_modified_by_jti"] is None
         finally:
             conn.close()
+
+
+def _create_v5_db(db_path: str) -> None:
+    """Create a database at schema version 5 (provenance columns added, old FTS5)."""
+    _create_v4_db(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(memory_entries)").fetchall()}
+        if "created_by_jti" not in columns:
+            conn.execute("ALTER TABLE memory_entries ADD COLUMN created_by_jti TEXT DEFAULT NULL")
+        if "last_modified_by_jti" not in columns:
+            conn.execute(
+                "ALTER TABLE memory_entries ADD COLUMN last_modified_by_jti TEXT DEFAULT NULL"
+            )
+        conn.execute("INSERT INTO schema_version (version) VALUES (5)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestMigrateFromV5:
+    """Simulate a database at v5 (old FTS5 without namespace_id)."""
+
+    def test_init_database_succeeds(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v5.db")
+        _create_v5_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+    def test_migrates_to_v6(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v5.db")
+        _create_v5_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        assert _get_version(db_path) == 6
+
+    def test_fts5_rebuilt_with_existing_data(self, tmp_path, monkeypatch):
+        """V6 migration rebuilds FTS index; existing documents remain searchable."""
+        db_path = str(tmp_path / "v5_data.db")
+        _create_v5_db(db_path)
+
+        # Insert a memory entry + old FTS row (without namespace_id)
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "INSERT INTO memory_entries "
+                "(id, namespace_id, key, value_json, revision, size_bytes) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                ("mem_fts", "ns_test", "test/searchable", '{"content":"zebra data"}', 1, 20),
+            )
+            rowid = conn.execute(
+                "SELECT rowid FROM memory_entries WHERE id = 'mem_fts'"
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
+                (rowid, "test/searchable", "content zebra data", ""),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+        # Verify the FTS index was rebuilt and data is searchable
+        from human_memory.services.memory_service import search
+
+        results = search("ns_test", "zebra")
+        assert results["total_results"] == 1
+        assert results["results"][0]["key"] == "test/searchable"
 
 
 class TestMigrateWithExistingData:
@@ -424,7 +494,7 @@ class TestMigrateWithExistingData:
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 5
+        assert _get_version(db_path) == 6
         # Second call should be a no-op
         init_database()
-        assert _get_version(db_path) == 5
+        assert _get_version(db_path) == 6

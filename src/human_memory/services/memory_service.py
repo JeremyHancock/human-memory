@@ -178,8 +178,9 @@ def store(
             meta_text = extract_text_from_json(metadata) if metadata else ""
             conn.execute("DELETE FROM memory_fts WHERE rowid = ?", (rowid,))
             conn.execute(
-                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
-                (rowid, key, value_text, meta_text),
+                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text, namespace_id) "
+                "VALUES(?, ?, ?, ?, ?)",
+                (rowid, key, value_text, meta_text, namespace_id),
             )
             # Update namespace stats (same transaction)
             namespace_service.update_namespace_stats(
@@ -272,8 +273,9 @@ def store(
             value_text = extract_text_from_json(value)
             meta_text = extract_text_from_json(metadata) if metadata else ""
             conn.execute(
-                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text) VALUES(?, ?, ?, ?)",
-                (rowid, key, value_text, meta_text),
+                "INSERT INTO memory_fts(rowid, key, value_text, metadata_text, namespace_id) "
+                "VALUES(?, ?, ?, ?, ?)",
+                (rowid, key, value_text, meta_text, namespace_id),
             )
 
             # Update namespace stats (same transaction)
@@ -624,10 +626,11 @@ def search(
     if limit > 200:
         limit = 200
 
-    # Sanitize query for FTS5: quote each token so special characters
-    # (hyphens, colons, etc.) are treated as literals, not operators.
+    # Sanitize query for FTS5: strip null bytes, quote each token so special
+    # characters (hyphens, colons, etc.) are treated as literals, not operators.
+    clean_query = query.replace("\x00", "")
     sanitized_tokens = []
-    for token in query.strip().split():
+    for token in clean_query.strip().split():
         sanitized_tokens.append('"' + token.replace('"', '""') + '"')
     fts_query = " ".join(sanitized_tokens)
 
@@ -649,7 +652,7 @@ def search(
                FROM memory_fts
                JOIN memory_entries me ON memory_fts.rowid = me.rowid
                WHERE memory_fts MATCH ?
-                 AND me.namespace_id = ?{prefix_filter}
+                 AND memory_fts.namespace_id = ?{prefix_filter}
                ORDER BY rank
                LIMIT ?""",
             search_params + [limit],
