@@ -185,14 +185,22 @@ def prune_expired_revocations() -> int:
 
 
 def list_pats_for_account(account_id: str) -> list[dict]:
-    """List all active PATs for an account."""
+    """List all active PATs for an account, including usage counts."""
     conn = get_connection()
     try:
         rows = conn.execute(
-            """SELECT jti, name, scopes_json, prefixes_json, created_at, expires_at, last_used_at
-               FROM personal_access_tokens
-               WHERE account_id = ?
-               ORDER BY created_at DESC""",
+            """SELECT p.jti, p.name, p.scopes_json, p.prefixes_json,
+                      p.created_at, p.expires_at, p.last_used_at,
+                      COALESCE(a.usage_count, 0) AS usage_count
+               FROM personal_access_tokens p
+               LEFT JOIN (
+                   SELECT token_jti, COUNT(*) AS usage_count
+                   FROM audit_log
+                   WHERE token_jti IS NOT NULL
+                   GROUP BY token_jti
+               ) a ON p.jti = a.token_jti
+               WHERE p.account_id = ?
+               ORDER BY p.created_at DESC""",
             (account_id,),
         ).fetchall()
         return [
@@ -204,6 +212,7 @@ def list_pats_for_account(account_id: str) -> list[dict]:
                 "created_at": row["created_at"],
                 "expires_at": row["expires_at"],
                 "last_used_at": row["last_used_at"],
+                "usage_count": row["usage_count"],
             }
             for row in rows
         ]

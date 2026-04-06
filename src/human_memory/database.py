@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import uuid
 import structlog
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,9 @@ log = structlog.get_logger()
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
+    email TEXT UNIQUE,
     namespace_id TEXT NOT NULL UNIQUE,
+    account_type TEXT NOT NULL DEFAULT 'direct',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_accounts_email ON accounts(email);
@@ -59,6 +61,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     token_jti TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_namespace ON audit_log(namespace_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_audit_token_jti ON audit_log(token_jti);
 -- idx_audit_namespace_seq created by v4 migration (requires seq column)
 
 CREATE TABLE IF NOT EXISTS revoked_tokens (
@@ -207,12 +210,88 @@ def _migrate_v5_to_v6(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_v6_to_v7(conn: sqlite3.Connection) -> None:
+    """Brokered account model: nullable email + account_type column on accounts.
+
+    SQLite cannot ALTER COLUMN to drop NOT NULL, so we recreate the table.
+    Steps: create new table, copy data, drop original, rename, recreate indexes.
+    """
+    # 1. Check if account_type column already exists (fresh DBs get it from SCHEMA_SQL)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+    if "account_type" in columns:
+        return  # Already migrated (fresh DB)
+
+    # 2. Disable foreign keys temporarily for table recreation
+    conn.execute("PRAGMA foreign_keys=OFF")
+
+    # 3. Create new table with nullable email and account_type
+    conn.execute("""
+        CREATE TABLE accounts_new (
+            id TEXT PRIMARY KEY,
+            email TEXT UNIQUE,
+            namespace_id TEXT NOT NULL UNIQUE,
+            account_type TEXT NOT NULL DEFAULT 'direct',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        )
+    """)
+
+    # 4. Copy all existing data (all existing accounts are 'direct')
+    # Use the columns that actually exist in the source table
+    src_columns = {row[1] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+    if "namespace_id" in src_columns and "created_at" in src_columns:
+        conn.execute("""
+            INSERT INTO accounts_new (id, email, namespace_id, account_type, created_at)
+            SELECT id, email, namespace_id, 'direct', created_at FROM accounts
+        """)
+    elif "namespace_id" in src_columns:
+        conn.execute("""
+            INSERT INTO accounts_new (id, email, namespace_id, account_type)
+            SELECT id, email, namespace_id, 'direct' FROM accounts
+        """)
+    else:
+        # Minimal schema (pre-versioning legacy) — only id and email exist
+        # Generate namespace_id for any existing rows
+        old_factory = conn.row_factory
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT id, email FROM accounts").fetchall()
+        conn.row_factory = old_factory
+        for row in rows:
+            ns_id = f"ns_{uuid.uuid4().hex}"
+            conn.execute(
+                "INSERT INTO accounts_new (id, email, namespace_id, account_type) "
+                "VALUES (?, ?, ?, 'direct')",
+                (row["id"], row["email"], ns_id),
+            )
+
+    # 5. Drop original and rename
+    conn.execute("DROP TABLE accounts")
+    conn.execute("ALTER TABLE accounts_new RENAME TO accounts")
+
+    # 6. Recreate indexes
+    conn.execute("CREATE INDEX idx_accounts_email ON accounts(email)")
+
+    # 7. Re-enable foreign keys
+    conn.execute("PRAGMA foreign_keys=ON")
+
+    # 8. Integrity check
+    result = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if result:
+        raise RuntimeError(f"Foreign key check failed after accounts migration: {result}")
+
+
+def _migrate_v7_to_v8(conn: sqlite3.Connection) -> None:
+    """Add index on audit_log.token_jti for per-token usage count queries."""
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_token_jti ON audit_log(token_jti)")
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
     (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
     (3, "PAT prefix scoping", _migrate_v2_to_v3),
     (4, "Audit seq column and replay guard persistence", _migrate_v3_to_v4),
     (5, "Provenance tracking: created_by_jti and last_modified_by_jti", _migrate_v4_to_v5),
     (6, "FTS5 namespace isolation: rebuild with namespace_id UNINDEXED", _migrate_v5_to_v6),
+    (7, "Brokered account model: nullable email + account_type", _migrate_v6_to_v7),
+    (8, "Index on audit_log.token_jti for usage count queries", _migrate_v7_to_v8),
 ]
 
 

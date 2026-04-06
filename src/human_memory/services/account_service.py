@@ -18,26 +18,36 @@ def normalize_email(email: str) -> str:
     return email.lower().strip()
 
 
-def create_account(email: str) -> dict:
+def create_account(email: str | None = None, account_type: str = "direct") -> dict:
     """Create a new account with a unique namespace.
 
-    Returns account dict with id, email, namespace_id, created_at.
-    Raises ValueError if email already exists.
+    Args:
+        email: Required for 'direct' accounts, None for 'ac_brokered'.
+        account_type: 'direct' (default) or 'ac_brokered'.
+
+    Returns account dict with id, email, namespace_id, account_type, created_at.
+    Raises ValueError if email already exists or if direct account has no email.
     """
-    email = normalize_email(email)
+    if account_type == "direct" and not email:
+        raise ValueError("Email is required for direct accounts")
+
+    if email:
+        email = normalize_email(email)
+
     account_id = f"hm_{uuid.uuid4().hex}"
     namespace_id = f"ns_{uuid.uuid4().hex}"
 
     conn = get_connection()
     try:
-        # Check for existing email
-        existing = conn.execute("SELECT id FROM accounts WHERE email = ?", (email,)).fetchone()
-        if existing:
-            raise ValueError(f"Account already exists for email: {email}")
+        # Check for existing email (only if email provided)
+        if email:
+            existing = conn.execute("SELECT id FROM accounts WHERE email = ?", (email,)).fetchone()
+            if existing:
+                raise ValueError(f"Account already exists for email: {email}")
 
         conn.execute(
-            "INSERT INTO accounts (id, email, namespace_id) VALUES (?, ?, ?)",
-            (account_id, email, namespace_id),
+            "INSERT INTO accounts (id, email, namespace_id, account_type) VALUES (?, ?, ?, ?)",
+            (account_id, email, namespace_id, account_type),
         )
 
         # Initialize namespace_status
@@ -52,6 +62,7 @@ def create_account(email: str) -> dict:
             "id": account_id,
             "email": email,
             "namespace_id": namespace_id,
+            "account_type": account_type,
             "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
     finally:
@@ -64,7 +75,7 @@ def get_account_by_email(email: str) -> dict | None:
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT id, email, namespace_id, created_at FROM accounts WHERE email = ?",
+            "SELECT id, email, namespace_id, account_type, created_at FROM accounts WHERE email = ?",
             (email,),
         ).fetchone()
         if row is None:
@@ -73,6 +84,7 @@ def get_account_by_email(email: str) -> dict | None:
             "id": row["id"],
             "email": row["email"],
             "namespace_id": row["namespace_id"],
+            "account_type": row["account_type"],
             "created_at": row["created_at"],
         }
     finally:
@@ -84,7 +96,7 @@ def get_account_by_id(account_id: str) -> dict | None:
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT id, email, namespace_id, created_at FROM accounts WHERE id = ?",
+            "SELECT id, email, namespace_id, account_type, created_at FROM accounts WHERE id = ?",
             (account_id,),
         ).fetchone()
         if row is None:
@@ -93,6 +105,7 @@ def get_account_by_id(account_id: str) -> dict | None:
             "id": row["id"],
             "email": row["email"],
             "namespace_id": row["namespace_id"],
+            "account_type": row["account_type"],
             "created_at": row["created_at"],
         }
     finally:

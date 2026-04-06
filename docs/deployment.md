@@ -80,20 +80,18 @@ These must be set for production. Do not use the defaults.
 | `ADMIN_API_KEY` | `python3 -c "import secrets; print(secrets.token_hex(32))"` | Admin endpoints (backup, freeze) are inaccessible (returns 401) |
 | `BASE_URL` | Your public URL, e.g. `https://hm.example.com` | Magic links and bootstrap prompts point to `localhost:8000` |
 
-### Email (SMTP)
+### Email (Resend HTTP API)
 
-Magic link login requires a working SMTP server. Without it, users can't create accounts or log in.
+Magic link login requires a working email provider. Without it, users can't create accounts or log in.
 
-| Variable | Example |
-|----------|---------|
-| `SMTP_HOST` | `smtp.mailgun.org` |
-| `SMTP_PORT` | `587` |
-| `SMTP_USERNAME` | `postmaster@mg.example.com` |
-| `SMTP_PASSWORD` | `your-smtp-password` |
-| `SMTP_FROM_EMAIL` | `noreply@example.com` |
-| `SMTP_USE_TLS` | `true` |
+| Variable | Example | Required |
+|----------|---------|----------|
+| `SMTP_PASSWORD` | `re_xxxxxxxxxxxx` | Yes — Resend API key |
+| `SMTP_FROM_EMAIL` | `noreply@yourdomain.com` | Yes |
 
-Any transactional email provider works (Mailgun, Postmark, SES, Resend, etc.).
+The service uses the [Resend HTTP API](https://resend.com/) for email delivery (`POST https://api.resend.com/emails`). Despite the `SMTP_PASSWORD` variable name (legacy), this is a Resend API key, not an SMTP credential. No SMTP host/port/TLS config is needed.
+
+If `SMTP_PASSWORD` is empty and `BASE_URL` starts with `https`, magic link login returns 503 (fail-closed).
 
 ---
 
@@ -203,11 +201,13 @@ curl https://your-domain.com/health
 ```json
 {
   "status": "ok",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "schema_version": 8,
   "uptime_seconds": 3600.1,
   "db_size_bytes": 98304,
   "wal_size_bytes": 0,
-  "last_checkpoint": "2026-03-24T12:00:00Z"
+  "last_checkpoint": "2026-03-24T12:00:00Z",
+  "email_configured": true
 }
 ```
 

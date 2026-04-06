@@ -66,7 +66,7 @@
 | 3.2 | ~~Cross-namespace isolation tests~~ | S | `tests/integration/` | **DONE.** store/retrieve/list/search/delete/briefing all proven isolated via HTTP. |
 | 3.3 | ~~`kid` header on PAT JWTs~~ | S | `services/token_service.py` | **DONE.** `kid: "hmk-1"` in JWT header. Test verifies presence. |
 | 3.4 | ~~FTS5 namespace isolation~~ | M | `database.py`, `services/memory_service.py` | **DONE.** `namespace_id UNINDEXED` in FTS5 table. Schema v6 migration rebuilds index. Search filters on `memory_fts.namespace_id` directly. |
-| 3.5 | Red team R1-R3 | M | Test execution | Execute remaining red team scenarios: R1 (prompt injection), R2 (search snippet exfiltration — needs search-only PAT), R3 (index hijacking). Document findings. |
+| 3.5 | ~~Red team R1-R3~~ | M | Test execution | **DONE.** Threat analysis of R1 (prompt injection), R2 (search snippet exfiltration), R3 (index hijacking). All mitigated by existing architecture. See `docs/red-team-summary.md`. |
 | 3.6 | ~~FTS5 adversarial input tests~~ | S | `tests/unit/test_search.py` | **DONE.** 19 adversarial tests: null bytes, FTS5 operators, quotes, Unicode (CJK/emoji/RTL), long queries, SQL injection, column filters. Fixed null byte bug. |
 | 3.7 | ~~Automated daily backup~~ | S | `main.py` background loop | **DONE.** `_backup_loop()` runs every 24h, reuses `run_backup()` from admin router, auto-prunes to last 7 backups. Config: `BACKUP_INTERVAL_SECONDS`, `BACKUP_MAX_COUNT`. 4 tests. |
 | 3.8 | ~~Content hash in store response~~ | S | `services/memory_service.py` | **DONE.** `content_sha256` in store response + StoreResponse model. Test verifies correctness. |

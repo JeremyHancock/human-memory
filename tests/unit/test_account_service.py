@@ -45,6 +45,35 @@ class TestCreateAccount:
         assert acct1["namespace_id"] != acct2["namespace_id"]
 
 
+class TestBrokeredAccounts:
+    def test_create_brokered_account(self):
+        acct = create_account(email=None, account_type="ac_brokered")
+        assert acct["id"].startswith("hm_")
+        assert acct["namespace_id"].startswith("ns_")
+        assert acct["email"] is None
+        assert acct["account_type"] == "ac_brokered"
+
+    def test_direct_account_requires_email(self):
+        with pytest.raises(ValueError, match="Email is required"):
+            create_account(email=None, account_type="direct")
+
+    def test_direct_account_has_type(self):
+        acct = create_account("typed@example.com")
+        assert acct["account_type"] == "direct"
+
+    def test_brokered_account_lookup_by_id(self):
+        acct = create_account(email=None, account_type="ac_brokered")
+        found = get_account_by_id(acct["id"])
+        assert found is not None
+        assert found["account_type"] == "ac_brokered"
+        assert found["email"] is None
+
+    def test_multiple_brokered_accounts(self):
+        acct1 = create_account(email=None, account_type="ac_brokered")
+        acct2 = create_account(email=None, account_type="ac_brokered")
+        assert acct1["namespace_id"] != acct2["namespace_id"]
+
+
 class TestAccountLookup:
     def test_get_by_email(self):
         create_account("lookup@example.com")

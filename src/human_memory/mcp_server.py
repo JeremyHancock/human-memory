@@ -25,7 +25,7 @@ router = APIRouter(tags=["mcp"])
 
 SERVER_INFO = {
     "name": "Human Memory",
-    "version": "0.1.0",
+    "version": "1.0.0",
 }
 
 SERVER_CAPABILITIES = {

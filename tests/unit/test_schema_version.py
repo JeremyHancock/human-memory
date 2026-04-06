@@ -15,7 +15,7 @@ class TestSchemaVersion:
         conn = get_connection()
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            assert row[0] == 6  # baseline 1 + migrations v2 + v3 + v4 + v5 + v6
+            assert row[0] == 8  # baseline 1 + migrations v2 + v3 + v4 + v5 + v6 + v7
         finally:
             conn.close()
 
@@ -40,7 +40,7 @@ class TestSchemaVersion:
         conn = get_connection()
         try:
             rows = conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()
-            assert rows[0] == 6  # baseline 1 + migrations v2 + v3 + v4 + v5 + v6
+            assert rows[0] == 8  # baseline 1 + migrations v2 + v3 + v4 + v5 + v6 + v7
         finally:
             conn.close()
 
@@ -50,43 +50,43 @@ class TestSchemaVersion:
 
         call_log = []
 
-        # DB is already at v6 from real migrations. Add v7 and v8.
-        def fake_migrate_v7(conn):
-            call_log.append(7)
-            conn.execute("CREATE TABLE IF NOT EXISTS _test_v7 (id INTEGER PRIMARY KEY)")
+        # DB is already at v8 from real migrations. Add v9 and v10.
+        def fake_migrate_v9(conn):
+            call_log.append(9)
+            conn.execute("CREATE TABLE IF NOT EXISTS _test_v9 (id INTEGER PRIMARY KEY)")
 
-        def fake_migrate_v8(conn):
-            call_log.append(8)
-            conn.execute("CREATE TABLE IF NOT EXISTS _test_v8 (id INTEGER PRIMARY KEY)")
+        def fake_migrate_v10(conn):
+            call_log.append(10)
+            conn.execute("CREATE TABLE IF NOT EXISTS _test_v10 (id INTEGER PRIMARY KEY)")
 
         monkeypatch.setattr(
             db_module,
             "MIGRATIONS",
             [
-                *db_module.MIGRATIONS,  # keep real v2+v3+v4+v5+v6 migrations
-                (7, "Test migration v7", fake_migrate_v7),
-                (8, "Test migration v8", fake_migrate_v8),
+                *db_module.MIGRATIONS,
+                (9, "Test migration v9", fake_migrate_v9),
+                (10, "Test migration v10", fake_migrate_v10),
             ],
         )
 
         db_path = db_module.get_database_path()
         db_module._run_migrations(db_path)  # pylint: disable=protected-access
-        assert call_log == [7, 8]
+        assert call_log == [9, 10]
 
         # Verify versions were recorded
         conn = db_module.get_connection()
         try:
             rows = conn.execute("SELECT version FROM schema_version ORDER BY version").fetchall()
             versions = [r[0] for r in rows]
-            assert versions == [1, 2, 3, 4, 5, 6, 7, 8]
+            assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
             # Verify tables were created
             tables = conn.execute(
                 "SELECT name FROM sqlite_master WHERE name LIKE '_test_v%'"
             ).fetchall()
             table_names = {t[0] for t in tables}
-            assert "_test_v7" in table_names
-            assert "_test_v8" in table_names
+            assert "_test_v9" in table_names
+            assert "_test_v10" in table_names
         finally:
             conn.close()
 
@@ -98,13 +98,13 @@ class TestSchemaVersion:
             conn.execute("CREATE TABLE _test_fail (id INTEGER PRIMARY KEY)")
             raise RuntimeError("Simulated migration failure")
 
-        # DB is already at v6. Add a failing v7 migration.
+        # DB is already at v8. Add a failing v9 migration.
         monkeypatch.setattr(
             db_module,
             "MIGRATIONS",
             [
-                *db_module.MIGRATIONS,  # keep real v2+v3+v4+v5+v6 migrations
-                (7, "Failing migration", failing_migrate),
+                *db_module.MIGRATIONS,
+                (9, "Failing migration", failing_migrate),
             ],
         )
 
@@ -112,11 +112,11 @@ class TestSchemaVersion:
         with pytest.raises(RuntimeError, match="Simulated migration failure"):
             db_module._run_migrations(db_path)  # pylint: disable=protected-access
 
-        # Version should still be 6 (v7 rolled back)
+        # Version should still be 8 (v9 rolled back)
         conn = db_module.get_connection()
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            assert row[0] == 6
+            assert row[0] == 8
 
             # Table from failed migration should not exist (rolled back)
             tables = conn.execute(
@@ -168,6 +168,6 @@ class TestSchemaVersion:
         conn = sqlite3.connect(str(db_path))
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-            assert row[0] == 6  # baseline 1 + migrations v2 + v3 + v4 + v5 + v6
+            assert row[0] == 8  # baseline 1 + migrations v2 + v3 + v4 + v5 + v6 + v7
         finally:
             conn.close()

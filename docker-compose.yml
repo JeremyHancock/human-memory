@@ -23,6 +23,11 @@ services:
     volumes:
       - caddy-data:/data
       - ./Caddyfile:/etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://human-memory:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
   hm-data:
