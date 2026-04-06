@@ -256,6 +256,47 @@ class TestBrokeredAccountModel:
             conn.close()
 
 
+class TestBrokeredAccountSessionGuard:
+    """Verify brokered accounts cannot get dashboard sessions via magic link."""
+
+    def test_verify_magic_link_rejects_brokered_account(self, service_client, client):
+        """A brokered account that somehow reaches verify_magic_link gets 403."""
+        # Create a brokered account via AC integration
+        resp = service_client.post(
+            "/integration/account-create",
+            json={
+                "standard_version": "1.0",
+                "ac_human_id_hash": "e" * 64,
+                "consent_ref": "pol_guard_test",
+            },
+        )
+        assert resp.status_code == 200
+        ns_id = resp.json()["service_account_id"]
+
+        # Now manually set an email on this brokered account to simulate
+        # a scenario where the guard is the only defense
+        from human_memory.database import get_connection
+
+        conn = get_connection()
+        try:
+            conn.execute(
+                "UPDATE accounts SET email = ? WHERE namespace_id = ?",
+                ("brokered@test.com", ns_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # Generate a magic link token for that email
+        from human_memory.services.account_service import generate_magic_link_token
+
+        token = generate_magic_link_token("brokered@test.com")
+
+        # Attempt to verify — should be blocked
+        resp = client.get(f"/auth/verify?token={token}", follow_redirects=False)
+        assert resp.status_code == 403
+
+
 class TestServiceAuth:
     def test_rejects_missing_auth(self, client, monkeypatch):
         import human_memory.middleware.service_auth as sa_mod

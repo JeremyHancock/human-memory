@@ -92,6 +92,13 @@ async def verify_magic_link(token: str):
     if account is None:
         account = account_service.create_account(email)
 
+    # Defense-in-depth: brokered accounts must not get dashboard sessions
+    if account.get("account_type") == "ac_brokered":
+        raise HTTPException(
+            status_code=403,
+            detail="AC-brokered accounts cannot log in via magic link.",
+        )
+
     # Create session
     session = account_service.create_session(account["id"])
 

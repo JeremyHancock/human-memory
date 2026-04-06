@@ -42,7 +42,7 @@ def test_migration_records_latest_version():
     conn = get_connection()
     try:
         row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-        assert row[0] == 7
+        assert row[0] == 8
     finally:
         conn.close()
 
@@ -105,6 +105,18 @@ def test_migration_v5_adds_provenance_columns():
         col_names = {c["name"] for c in cols}
         assert "created_by_jti" in col_names
         assert "last_modified_by_jti" in col_names
+    finally:
+        conn.close()
+
+
+def test_migration_v8_creates_token_jti_index():
+    """Migration v8 creates the idx_audit_token_jti index."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_audit_token_jti'"
+        ).fetchone()
+        assert row is not None, "idx_audit_token_jti index not created"
     finally:
         conn.close()
 

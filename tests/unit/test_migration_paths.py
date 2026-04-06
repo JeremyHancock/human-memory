@@ -196,12 +196,12 @@ class TestMigrateFromV1:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
 
     def test_adds_ac_tables(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
@@ -244,12 +244,12 @@ class TestMigrateFromV2:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
         _create_v2_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
 
     def test_adds_prefixes_json(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
@@ -279,12 +279,12 @@ class TestMigrateFromV3:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
         _create_v3_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
 
     def test_adds_seq_column_and_index(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
@@ -332,12 +332,12 @@ class TestMigrateFromV4:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v4.db")
         _create_v4_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
 
     def test_adds_provenance_columns(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v4.db")
@@ -408,12 +408,12 @@ class TestMigrateFromV5:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v5.db")
         _create_v5_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
 
     def test_fts5_rebuilt_with_existing_data(self, tmp_path, monkeypatch):
         """V6 migration rebuilds FTS index; existing documents remain searchable."""
@@ -477,12 +477,12 @@ class TestMigrateFromV6:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v6.db")
         _create_v6_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
 
     def test_adds_account_type_column(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v6.db")
@@ -539,6 +539,60 @@ class TestMigrateFromV6:
             conn.close()
 
 
+def _create_v7_db(db_path: str) -> None:
+    """Create a database at schema version 7 (brokered accounts, no token_jti index)."""
+    _create_v6_db(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        # Recreate accounts table with nullable email + account_type
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("""
+            CREATE TABLE accounts_new (
+                id TEXT PRIMARY KEY,
+                email TEXT UNIQUE,
+                namespace_id TEXT NOT NULL UNIQUE,
+                account_type TEXT NOT NULL DEFAULT 'direct',
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            )
+        """)
+        conn.execute("""
+            INSERT INTO accounts_new (id, email, namespace_id, account_type, created_at)
+            SELECT id, email, namespace_id, 'direct', created_at FROM accounts
+        """)
+        conn.execute("DROP TABLE accounts")
+        conn.execute("ALTER TABLE accounts_new RENAME TO accounts")
+        conn.execute("CREATE INDEX idx_accounts_email ON accounts(email)")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("INSERT INTO schema_version (version) VALUES (7)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestMigrateFromV7:
+    """Simulate a database at v7 (no idx_audit_token_jti index)."""
+
+    def test_init_database_succeeds(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v7.db")
+        _create_v7_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+    def test_migrates_to_v8(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v7.db")
+        _create_v7_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        assert _get_version(db_path) == 8
+
+    def test_adds_token_jti_index(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v7.db")
+        _create_v7_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        assert "idx_audit_token_jti" in _get_indexes(db_path)
+
+
 class TestMigrateWithExistingData:
     """Verify migrations work when tables have existing data."""
 
@@ -582,7 +636,7 @@ class TestMigrateWithExistingData:
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8
         # Second call should be a no-op
         init_database()
-        assert _get_version(db_path) == 7
+        assert _get_version(db_path) == 8

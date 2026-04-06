@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     token_jti TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_namespace ON audit_log(namespace_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_audit_token_jti ON audit_log(token_jti);
 -- idx_audit_namespace_seq created by v4 migration (requires seq column)
 
 CREATE TABLE IF NOT EXISTS revoked_tokens (
@@ -278,6 +279,11 @@ def _migrate_v6_to_v7(conn: sqlite3.Connection) -> None:
         raise RuntimeError(f"Foreign key check failed after accounts migration: {result}")
 
 
+def _migrate_v7_to_v8(conn: sqlite3.Connection) -> None:
+    """Add index on audit_log.token_jti for per-token usage count queries."""
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_token_jti ON audit_log(token_jti)")
+
+
 MIGRATIONS: list[tuple[int, str, Any]] = [
     (2, "AC integration: namespace bindings and consent ref revocation", _migrate_v1_to_v2),
     (3, "PAT prefix scoping", _migrate_v2_to_v3),
@@ -285,6 +291,7 @@ MIGRATIONS: list[tuple[int, str, Any]] = [
     (5, "Provenance tracking: created_by_jti and last_modified_by_jti", _migrate_v4_to_v5),
     (6, "FTS5 namespace isolation: rebuild with namespace_id UNINDEXED", _migrate_v5_to_v6),
     (7, "Brokered account model: nullable email + account_type", _migrate_v6_to_v7),
+    (8, "Index on audit_log.token_jti for usage count queries", _migrate_v7_to_v8),
 ]
 
 

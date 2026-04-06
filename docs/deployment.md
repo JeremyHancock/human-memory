@@ -202,7 +202,7 @@ curl https://your-domain.com/health
 {
   "status": "ok",
   "version": "1.0.0",
-  "schema_version": 7,
+  "schema_version": 8,
   "uptime_seconds": 3600.1,
   "db_size_bytes": 98304,
   "wal_size_bytes": 0,
