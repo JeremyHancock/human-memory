@@ -38,11 +38,11 @@ def test_migration_creates_revoked_consent_refs():
 
 
 def test_migration_records_latest_version():
-    """Schema version should be 5 after all migrations."""
+    """Schema version should be 7 after all migrations."""
     conn = get_connection()
     try:
         row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
-        assert row[0] == 6
+        assert row[0] == 7
     finally:
         conn.close()
 

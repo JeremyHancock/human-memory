@@ -203,6 +203,59 @@ class TestRevoke:
             conn.close()
 
 
+class TestBrokeredAccountModel:
+    """Test that AC-created accounts are properly typed as brokered."""
+
+    def test_brokered_account_has_correct_type(self, service_client):
+        """Accounts created via AC integration should be ac_brokered."""
+        resp = service_client.post(
+            "/integration/account-create",
+            json={
+                "standard_version": "1.0",
+                "ac_human_id_hash": "c" * 64,
+                "consent_ref": "pol_type_test",
+            },
+        )
+        assert resp.status_code == 200
+        ns_id = resp.json()["service_account_id"]
+
+        from human_memory.database import get_connection
+
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT account_type, email FROM accounts WHERE namespace_id = ?",
+                (ns_id,),
+            ).fetchone()
+            assert row["account_type"] == "ac_brokered"
+            assert row["email"] is None
+        finally:
+            conn.close()
+
+    def test_brokered_account_no_synthetic_email(self, service_client):
+        """Brokered accounts should not have synthetic @ac.internal emails."""
+        resp = service_client.post(
+            "/integration/account-create",
+            json={
+                "standard_version": "1.0",
+                "ac_human_id_hash": "d" * 64,
+                "consent_ref": "pol_no_synth",
+            },
+        )
+        ns_id = resp.json()["service_account_id"]
+
+        from human_memory.database import get_connection
+
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT email FROM accounts WHERE namespace_id = ?", (ns_id,)
+            ).fetchone()
+            assert row["email"] is None  # No synthetic email
+        finally:
+            conn.close()
+
+
 class TestServiceAuth:
     def test_rejects_missing_auth(self, client, monkeypatch):
         import human_memory.middleware.service_auth as sa_mod

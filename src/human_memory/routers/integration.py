@@ -125,11 +125,8 @@ async def account_create(request: AccountCreateRequest):
             created=False,
         )
 
-    # Create new account with synthetic email (HM requires email for accounts table)
-    hash_prefix = request.ac_human_id_hash[:16]
-    synthetic_email = f"ac_{hash_prefix}@ac.internal"
-
-    account = account_service.create_account(synthetic_email)
+    # Create brokered account (no email — identity is via ac_human_id_hash binding)
+    account = account_service.create_account(email=None, account_type="ac_brokered")
     namespace_id = account["namespace_id"]
 
     # Create the AC binding (INSERT OR IGNORE handles concurrent requests for same hash)

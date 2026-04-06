@@ -196,12 +196,12 @@ class TestMigrateFromV1:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v6(self, tmp_path, monkeypatch):
+    def test_migrates_to_v7(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7
 
     def test_adds_ac_tables(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v1.db")
@@ -244,12 +244,12 @@ class TestMigrateFromV2:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v6(self, tmp_path, monkeypatch):
+    def test_migrates_to_v7(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
         _create_v2_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7
 
     def test_adds_prefixes_json(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v2.db")
@@ -279,12 +279,12 @@ class TestMigrateFromV3:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v6(self, tmp_path, monkeypatch):
+    def test_migrates_to_v7(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
         _create_v3_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7
 
     def test_adds_seq_column_and_index(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v3.db")
@@ -332,12 +332,12 @@ class TestMigrateFromV4:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v6(self, tmp_path, monkeypatch):
+    def test_migrates_to_v7(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v4.db")
         _create_v4_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7
 
     def test_adds_provenance_columns(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v4.db")
@@ -408,12 +408,12 @@ class TestMigrateFromV5:
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
 
-    def test_migrates_to_v6(self, tmp_path, monkeypatch):
+    def test_migrates_to_v7(self, tmp_path, monkeypatch):
         db_path = str(tmp_path / "v5.db")
         _create_v5_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7
 
     def test_fts5_rebuilt_with_existing_data(self, tmp_path, monkeypatch):
         """V6 migration rebuilds FTS index; existing documents remain searchable."""
@@ -449,6 +449,94 @@ class TestMigrateFromV5:
         results = search("ns_test", "zebra")
         assert results["total_results"] == 1
         assert results["results"][0]["key"] == "test/searchable"
+
+
+def _create_v6_db(db_path: str) -> None:
+    """Create a database at schema version 6 (FTS5 rebuilt with namespace_id UNINDEXED)."""
+    _create_v5_db(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("DROP TABLE IF EXISTS memory_fts")
+        conn.execute("""
+            CREATE VIRTUAL TABLE memory_fts USING fts5(
+                key, value_text, metadata_text, namespace_id UNINDEXED
+            )
+        """)
+        conn.execute("INSERT INTO schema_version (version) VALUES (6)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestMigrateFromV6:
+    """Simulate a database at v6 (no account_type column, email is NOT NULL)."""
+
+    def test_init_database_succeeds(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v6.db")
+        _create_v6_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+    def test_migrates_to_v7(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v6.db")
+        _create_v6_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        assert _get_version(db_path) == 7
+
+    def test_adds_account_type_column(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "v6.db")
+        _create_v6_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+        assert "account_type" in _get_columns(db_path, "accounts")
+
+    def test_existing_accounts_become_direct(self, tmp_path, monkeypatch):
+        """Pre-existing accounts should have account_type='direct' after migration."""
+        db_path = str(tmp_path / "v6_data.db")
+        _create_v6_db(db_path)
+
+        # Insert an account before migration
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "INSERT INTO accounts (id, email, namespace_id) VALUES (?, ?, ?)",
+                ("hm_old", "test@example.com", "ns_old"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "SELECT account_type FROM accounts WHERE id = ?", ("hm_old",)
+            ).fetchone()
+            assert row["account_type"] == "direct"
+        finally:
+            conn.close()
+
+    def test_email_nullable_after_migration(self, tmp_path, monkeypatch):
+        """After v7 migration, email column should accept NULL."""
+        db_path = str(tmp_path / "v6_null.db")
+        _create_v6_db(db_path)
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+        conn = sqlite3.connect(db_path)
+        try:
+            # This should succeed — email is now nullable
+            conn.execute(
+                "INSERT INTO accounts (id, email, namespace_id, account_type) VALUES (?, ?, ?, ?)",
+                ("hm_brokered", None, "ns_brokered", "ac_brokered"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
 
 
 class TestMigrateWithExistingData:
@@ -494,7 +582,7 @@ class TestMigrateWithExistingData:
         _create_v1_db(db_path)
         monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7
         # Second call should be a no-op
         init_database()
-        assert _get_version(db_path) == 6
+        assert _get_version(db_path) == 7

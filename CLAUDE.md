@@ -24,9 +24,11 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 2 (Agent UX): Complete.** Bootstrap prompt consolidation (`GET /bootstrap` returns prompt + endpoint schemas), OpenAPI response models on all memory endpoints, rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`), session/revocation cleanup in background loop. 378 tests.
 
-**Phase 3 (Correctness): In progress.** Items 3.1–3.4, 3.6–3.11 complete: provenance tracking (schema v5), cross-namespace isolation tests (all 5 ops), `kid` header on PAT JWTs (`hmk-1`), `content_sha256` in store response, FTS5 namespace isolation (`namespace_id UNINDEXED`, schema v6), FTS5 adversarial input tests (19 cases, null byte fix), automated daily backup with pruning, `pip-audit` + Dependabot in CI, `bandit` SAST in CI, `trivy` Docker image scanning before deploy. 436 tests.
+**Phase 3 (Correctness): Complete.** Provenance tracking (schema v5), cross-namespace isolation tests (all 5 ops), `kid` header on PAT JWTs (`hmk-1`), `content_sha256` in store response, FTS5 namespace isolation (`namespace_id UNINDEXED`, schema v6), FTS5 adversarial input tests (19 cases, null byte fix), automated daily backup with pruning, `pip-audit` + Dependabot in CI, `bandit` SAST in CI, `trivy` Docker image scanning before deploy, red team analysis R1-R3 (see `docs/red-team-summary.md`). 436 tests.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor) and 2 (Agent UX) complete. **Next: Phase 3 item 3.5 (red team R1-R3), then Phase 4 (Demand Validation).**
+**Production Readiness: Complete.** Version 1.0.0. Brokered account model for AC onboarding (nullable email, `account_type` column, schema v7). PAT creation blocked for brokered accounts (403). Setup guide updated with search + briefing endpoints. Per-token usage counts on dashboard. `schema_version` in `/health` response. Deployment docs updated for Resend HTTP API. Caddy healthcheck in Docker Compose. 448 tests.
+
+**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. **Next: Phase 4 (Demand Validation).**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -44,7 +46,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 436 tests
+pytest                                     # all 448 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -110,7 +112,7 @@ AC artifact auth maps `human-memory:X` scopes → `memory:X` scopes (e.g. `human
 
 ## Database Schema (10 tables + 1 FTS)
 
-`accounts`, `memory_entries` (with `created_by_jti`/`last_modified_by_jti` provenance), `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `schema_version`, `ac_namespace_bindings`, `revoked_consent_refs`, `memory_fts` (FTS5 virtual table with `namespace_id UNINDEXED`)
+`accounts` (nullable email, `account_type`: direct/ac_brokered), `memory_entries` (with `created_by_jti`/`last_modified_by_jti` provenance), `namespace_status`, `audit_log`, `revoked_tokens`, `personal_access_tokens`, `sessions`, `schema_version`, `ac_namespace_bindings`, `revoked_consent_refs`, `memory_fts` (FTS5 virtual table with `namespace_id UNINDEXED`)
 
 Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 
@@ -180,7 +182,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 | Decision | Constraint |
 |----------|------------|
 | "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
-| Phase ordering | Phases 1–2 complete. Trust Floor (Phase 1) and Agent UX (Phase 2) of action plan complete. Roadmap: Trust Floor (done) -> Agent UX (done) -> Correctness -> Demand Validation -> Platform Readiness -> Scale. |
+| Phase ordering | Phases 1–3 complete. Trust Floor (Phase 1), Agent UX (Phase 2), and Correctness (Phase 3) of action plan complete. Roadmap: Trust Floor (done) -> Agent UX (done) -> Correctness (done) -> Demand Validation -> Platform Readiness -> Scale. |
 | Adversarial review principle | Fix trust issues -> Validate demand -> Then build features. Do not build new features before Phase 4 (demand validation) of the action plan. |
 | Trust Lever Principle | Prefix scoping is a human-controlled trust lever, not a default restriction. Full namespace access for trusted agents is intentional — narrow scoping is for untrusted/single-purpose agents. Never assume minimal access is more correct than full access. |
 
@@ -207,7 +209,7 @@ tests/
 │   ├── test_memory_service.py           # Store, retrieve, list, delete, prefix enforcement at service layer
 │   ├── test_search.py                   # FTS5: content extraction, indexing, search, namespace isolation, audit
 │   ├── test_briefing.py                 # Briefing: prefixes, recency, empty namespace, audit
-│   ├── test_account_service.py          # Accounts, magic links, sessions
+│   ├── test_account_service.py          # Accounts, magic links, sessions, brokered accounts
 │   ├── test_rate_limiter.py             # Sliding window rate limiter
 │   ├── test_email_service.py            # SMTP email service, retry logic
 │   ├── test_startup_validation.py       # Startup checks (SECRET_KEY, ADMIN_API_KEY)
@@ -218,14 +220,14 @@ tests/
 │   ├── test_schema_migration.py         # Schema v2→v3 migration: AC tables + prefix scoping
 │   ├── test_schema_version.py           # Schema versioning system
 │   ├── test_bootstrap.py               # Bootstrap prompt content, endpoint schemas, response shape
-│   └── test_migration_paths.py          # Migration from v1/v2/v3 → current; prevents startup crashes
+│   └── test_migration_paths.py          # Migration from v1/v2/v3/v6 → current; prevents startup crashes
 └── integration/
     ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes, prefix scoping,
     │                                    #   namespace isolation, revoked tokens, quotas, search, briefing
     ├── test_mcp.py                      # MCP: JSON-RPC protocol, tools/list, tools/call,
     │                                    #   auth enforcement, scope checking, discovery
     ├── test_admin_api.py                # Admin endpoints, health counters, version
-    ├── test_integration_api.py          # AC integration endpoints: account lifecycle, revocation, service auth
+    ├── test_integration_api.py          # AC integration endpoints: account lifecycle, revocation, service auth, brokered accounts
     └── test_ac_auth.py                  # AC artifact auth end-to-end: all memory ops, namespace isolation
 ```
 

@@ -354,9 +354,21 @@ async def health():
         statuses = dict(_status_counts)
         checkpoint_time = _last_checkpoint_time
 
+    # Get schema version
+    try:
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
+            schema_version = row[0] if row else None
+        finally:
+            conn.close()
+    except Exception:  # pylint: disable=broad-except
+        schema_version = None
+
     return {
         "status": "ok",
         "version": VERSION,
+        "schema_version": schema_version,
         "uptime_seconds": uptime,
         "db_size_bytes": db_size,
         "wal_size_bytes": wal_size,

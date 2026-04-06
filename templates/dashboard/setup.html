@@ -58,6 +58,16 @@ curl -X POST {{ base_url }}/memory/retrieve \
                     <td><span class="badge badge-muted">memory:list</span></td>
                     <td>List keys by prefix (metadata only)</td>
                 </tr>
+                <tr>
+                    <td><code>POST /memory/search</code></td>
+                    <td><span class="badge badge-muted">memory:search</span></td>
+                    <td>Full-text search across memories (snippets only)</td>
+                </tr>
+                <tr>
+                    <td><code>POST /memory/briefing</code></td>
+                    <td><span class="badge badge-muted">memory:list</span></td>
+                    <td>Structured summary: counts, quota, top prefixes, recent keys</td>
+                </tr>
             </tbody>
         </table>
     </div>

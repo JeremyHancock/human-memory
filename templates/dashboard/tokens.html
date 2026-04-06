@@ -18,6 +18,7 @@
                 <th>Created</th>
                 <th>Expires</th>
                 <th>Last Used</th>
+                <th>Usage</th>
                 <th></th>
             </tr>
         </thead>
@@ -42,6 +43,7 @@
                 <td style="color: var(--text-muted);">{{ token.created_at }}</td>
                 <td style="color: var(--text-muted);">{{ token.expires_at }}</td>
                 <td style="color: var(--text-muted);">{{ token.last_used_at or 'Never' }}</td>
+                <td style="color: var(--text-muted);">{{ token.usage_count }}</td>
                 <td>
                     <form method="post" action="/api/tokens/{{ token.jti }}/revoke"
                           onsubmit="return confirm('Revoke token {{ token.name }}? Any agent using this token will lose access immediately.')">
