@@ -256,6 +256,56 @@ class TestBrokeredAccountModel:
             conn.close()
 
 
+class TestBrokeredAccountPATBlock:
+    """Verify brokered accounts cannot create PATs via the dashboard."""
+
+    def test_pat_creation_returns_403_for_brokered_account(self, service_client, client):
+        """A brokered account with a session should get 403 on PAT creation."""
+        # Create a brokered account via AC integration
+        resp = service_client.post(
+            "/integration/account-create",
+            json={
+                "standard_version": "1.0",
+                "ac_human_id_hash": "f" * 64,
+                "consent_ref": "pol_pat_block",
+            },
+        )
+        assert resp.status_code == 200
+        ns_id = resp.json()["service_account_id"]
+
+        # Look up the account ID
+        from human_memory.database import get_connection
+
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT id FROM accounts WHERE namespace_id = ?", (ns_id,)
+            ).fetchone()
+            account_id = row["id"]
+        finally:
+            conn.close()
+
+        # Create a session directly (bypassing magic link — simulates the guard gap)
+        from human_memory.services.account_service import create_session
+        from human_memory.utils.csrf import generate_csrf_token
+        from fastapi.testclient import TestClient
+        from human_memory.main import app
+
+        session = create_session(account_id)
+        dc = TestClient(app)
+        dc.cookies.set("hm_session", session["session_id"])
+        csrf = generate_csrf_token(session["session_id"])
+
+        # Attempt PAT creation — should be blocked
+        resp = dc.post(
+            "/api/tokens",
+            json={"name": "should-fail", "scopes": ["memory:store"], "expires_in_days": 30},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert resp.status_code == 403
+        assert "brokered" in resp.json()["detail"].lower()
+
+
 class TestBrokeredAccountSessionGuard:
     """Verify brokered accounts cannot get dashboard sessions via magic link."""
 

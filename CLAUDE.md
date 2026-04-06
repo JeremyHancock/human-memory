@@ -26,7 +26,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Phase 3 (Correctness): Complete.** Provenance tracking (schema v5), cross-namespace isolation tests (all 5 ops), `kid` header on PAT JWTs (`hmk-1`), `content_sha256` in store response, FTS5 namespace isolation (`namespace_id UNINDEXED`, schema v6), FTS5 adversarial input tests (19 cases, null byte fix), automated daily backup with pruning, `pip-audit` + Dependabot in CI, `bandit` SAST in CI, `trivy` Docker image scanning before deploy, red team analysis R1-R3 (see `docs/red-team-summary.md`). 436 tests.
 
-**Production Readiness: Complete.** Version 1.0.0. Brokered account model for AC onboarding (nullable email, `account_type` column, schema v7). PAT creation blocked for brokered accounts (403). Magic link login blocked for brokered accounts (403). Setup guide updated with search + briefing endpoints. Per-token usage counts on dashboard (with `idx_audit_token_jti` index, schema v8). `schema_version` in `/health` response. Deployment docs updated for Resend HTTP API. Caddy healthcheck in Docker Compose. 453 tests.
+**Production Readiness: Complete.** Version 1.0.0. Brokered account model for AC onboarding (nullable email, `account_type` column, schema v7). PAT creation blocked for brokered accounts (403). Magic link login blocked for brokered accounts (403). Setup guide updated with search + briefing endpoints. Per-token usage counts on dashboard (with `idx_audit_token_jti` index, schema v8). `schema_version` in `/health` response. Deployment docs updated for Resend HTTP API. Caddy healthcheck in Docker Compose. 454 tests.
 
 **Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. **Next: Phase 4 (Demand Validation).**
 
@@ -46,7 +46,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 453 tests
+pytest                                     # all 454 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -217,10 +217,10 @@ tests/
 │   ├── test_artifact_service.py         # AC artifact JWT validation (19 tests, one per MUST check)
 │   ├── test_jwks_service.py             # JWKS fetcher: cache, cooldown, error handling
 │   ├── test_replay_guard.py             # JTI replay guard: thread safety, expiry, prune
-│   ├── test_schema_migration.py         # Schema v2→v3 migration: AC tables + prefix scoping
+│   ├── test_schema_migration.py         # Schema v2→v3 migration: AC tables, prefix scoping, token_jti index
 │   ├── test_schema_version.py           # Schema versioning system
 │   ├── test_bootstrap.py               # Bootstrap prompt content, endpoint schemas, response shape
-│   └── test_migration_paths.py          # Migration from v1/v2/v3/v6 → current; prevents startup crashes
+│   └── test_migration_paths.py          # Migration from v1/v2/v3/v6/v7 → current; prevents startup crashes
 └── integration/
     ├── test_api.py                      # Full HTTP stack: endpoints, auth, scopes, prefix scoping,
     │                                    #   namespace isolation, revoked tokens, quotas, search, briefing
