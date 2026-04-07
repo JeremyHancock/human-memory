@@ -40,7 +40,7 @@ class AgentHarness:
         self.max_task_turns = max_task_turns
         self.max_debrief_turns = max_debrief_turns
 
-        self.work_dir = tempfile.mkdtemp(prefix="hm-agent-")
+        self.work_dir = str(Path(tempfile.mkdtemp(prefix="hm-agent-")).resolve())
         self.http_client = httpx.Client(timeout=30)
 
         # Tracking
