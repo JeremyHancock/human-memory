@@ -374,6 +374,96 @@ def retrieve(
     }
 
 
+def retrieve_batch(
+    namespace_id: str,
+    keys: list[str],
+    max_keys: int,
+    issuer_id: str = "human-memory",
+    token_jti: str | None = None,
+    allowed_prefixes: list[str] | None = None,
+) -> dict:
+    """Retrieve multiple documents by exact keys. Returns per-key found/not-found results."""
+    if not keys:
+        raise MemoryOperationError("invalid_key", "At least one key is required", status_code=422)
+    if len(keys) > max_keys:
+        raise MemoryOperationError(
+            "invalid_key",
+            f"Too many keys: {len(keys)} exceeds maximum of {max_keys}",
+            status_code=422,
+        )
+
+    # Validate all keys and check prefix access upfront
+    for key in keys:
+        key_error = validate_key(key)
+        if key_error:
+            raise MemoryOperationError("invalid_key", f"Key '{key}': {key_error}", status_code=422)
+        _check_prefix_access(key, allowed_prefixes)
+
+    # Deduplicate while preserving request order
+    seen = set()
+    unique_keys = []
+    for key in keys:
+        if key not in seen:
+            seen.add(key)
+            unique_keys.append(key)
+
+    # Single query for all keys
+    placeholders = ",".join("?" for _ in unique_keys)
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            f"""SELECT key, value_json, metadata_json, revision, size_bytes,
+                       created_by_jti, last_modified_by_jti, updated_at
+                FROM memory_entries WHERE namespace_id = ? AND key IN ({placeholders})""",  # nosec B608
+            [namespace_id, *unique_keys],
+        ).fetchall()
+    finally:
+        conn.close()
+
+    # Index results by key
+    found_map = {}
+    for row in rows:
+        metadata = json.loads(row["metadata_json"]) if row["metadata_json"] else None
+        found_map[row["key"]] = {
+            "found": True,
+            "key": row["key"],
+            "revision": row["revision"],
+            "value": json.loads(row["value_json"]),
+            "size_bytes": row["size_bytes"],
+            "created_by_jti": row["created_by_jti"],
+            "last_modified_by_jti": row["last_modified_by_jti"],
+            "updated_at": row["updated_at"],
+            "metadata": metadata,
+        }
+
+    # Build results in request order, audit each key
+    results = []
+    for key in unique_keys:
+        if key in found_map:
+            results.append(found_map[key])
+            audit_service.log_operation(
+                issuer_id=issuer_id,
+                operation="retrieve",
+                namespace_id=namespace_id,
+                key=key,
+                size_bytes=found_map[key]["size_bytes"],
+                result="success",
+                token_jti=token_jti,
+            )
+        else:
+            results.append({"found": False, "key": key})
+            audit_service.log_operation(
+                issuer_id=issuer_id,
+                operation="retrieve",
+                namespace_id=namespace_id,
+                key=key,
+                result="not_found",
+                token_jti=token_jti,
+            )
+
+    return {"results": results}
+
+
 def list_keys(
     namespace_id: str,
     prefix: str | None = None,

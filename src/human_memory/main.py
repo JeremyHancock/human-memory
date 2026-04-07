@@ -54,6 +54,7 @@ _status_counts: Counter = Counter()
 _PATH_TO_OP = {
     "/memory/store": "store",
     "/memory/retrieve": "retrieve",
+    "/memory/retrieve-batch": "retrieve_batch",
     "/memory/list": "list",
     "/memory/search": "search",
     "/memory/briefing": "briefing",

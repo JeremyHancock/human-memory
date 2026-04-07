@@ -6,7 +6,10 @@ from fastapi.responses import JSONResponse
 from human_memory.middleware.auth_middleware import require_scope
 from human_memory.middleware.rate_limiter import check_rate_limit
 from human_memory.models.auth import TokenClaims
+from human_memory.config import settings
 from human_memory.models.memory import (
+    BatchRetrieveRequest,
+    BatchRetrieveResponse,
     BriefingResponse,
     ListRequest,
     ListResponse,
@@ -72,6 +75,33 @@ async def retrieve(
         result = memory_service.retrieve(
             namespace_id=claims.sub,
             key=request.key,
+            issuer_id=claims.iss,
+            token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
+        )
+        return result
+    except MemoryOperationError as e:
+        return JSONResponse(
+            status_code=e.status_code,
+            content={"error": e.error_code, "detail": e.detail, **e.extra},
+        )
+
+
+@router.post("/retrieve-batch", response_model=BatchRetrieveResponse)
+async def retrieve_batch(
+    request: BatchRetrieveRequest,
+    response: Response,
+    claims: TokenClaims = Depends(require_scope("memory:retrieve")),
+):
+    """Retrieve multiple documents by exact keys. Each key returns found: true/false."""
+    rate_info = check_rate_limit(claims.sub, "retrieve", cost=len(request.keys))
+    _set_rate_limit_headers(response, rate_info)
+
+    try:
+        result = memory_service.retrieve_batch(
+            namespace_id=claims.sub,
+            keys=request.keys,
+            max_keys=settings.BATCH_RETRIEVE_MAX_KEYS,
             issuer_id=claims.iss,
             token_jti=claims.jti,
             allowed_prefixes=claims.prefixes,

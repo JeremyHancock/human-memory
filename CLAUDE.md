@@ -28,12 +28,14 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Production Readiness: Complete.** Version 1.0.0. Brokered account model for AC onboarding (nullable email, `account_type` column, schema v7). PAT creation blocked for brokered accounts (403). Magic link login blocked for brokered accounts (403). Setup guide updated with search + briefing endpoints. Per-token usage counts on dashboard (with `idx_audit_token_jti` index, schema v8). `schema_version` in `/health` response. Deployment docs updated for Resend HTTP API. Caddy healthcheck in Docker Compose. 454 tests.
 
+**Batch Retrieve: Complete.** `POST /memory/retrieve-batch` — retrieve up to 50 keys in one request. Rate limiter charges per key (`cost` parameter). Reject-whole-batch on invalid key or prefix violation (no partial results). Deduplication preserving request order. Per-key audit logging. MCP tool `human_memory_retrieve_batch`. Bootstrap + setup guide updated. 474 tests.
+
 **Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. **Next: Phase 4 (Demand Validation).**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
 - **Step 2 (Briefing): Complete.** `POST /memory/briefing` with `memory:list` scope, structured summary (counts, quota, top prefixes, recent keys), audit logging. Dashboard refactored to use shared `get_top_prefixes` helper.
-- **Step 3 (MCP): Complete.** `POST /mcp` JSON-RPC 2.0 endpoint, `GET /.well-known/mcp.json` discovery. Manual dispatch (SDK transport has mounting bug). 5 tools: store, retrieve, list, search, briefing. Scope enforcement per tool.
+- **Step 3 (MCP): Complete.** `POST /mcp` JSON-RPC 2.0 endpoint, `GET /.well-known/mcp.json` discovery. Manual dispatch (SDK transport has mounting bug). 6 tools: store, retrieve, retrieve_batch, list, search, briefing. Scope enforcement per tool.
 - **Step 4 (Data Safety & Admin): Complete.** WAL checkpoint on shutdown + background 5-min PASSIVE checkpoint, `POST /admin/backup`, `GET /admin/namespace/{id}/status`, `POST /admin/namespace/{id}/set-writable` (freeze/thaw), enhanced `/health` with uptime/db_size/wal_size/last_checkpoint. Admin auth via `X-Admin-Key` header with timing-safe comparison.
 - **Step 5 (Schema Versioning): Complete.** `schema_version` table, `_run_migrations()` with explicit transaction control (DDL rollback on failure), baseline version 1 seeded on fresh/pre-versioning DBs. Migration registry ready for Phase 2 schema changes.
 - **Step 6 (Deployment Guide): Complete.** `docs/deployment.md` — Docker Compose + Caddy TLS, required env vars, backup (manual + cron), RS256 key management, upgrade procedure with auto-migration, health checks, monitoring, security checklist.
@@ -46,7 +48,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 ```bash
 source .venv/bin/activate
 uvicorn human_memory.main:app --reload    # starts on :8000
-pytest                                     # all 454 tests
+pytest                                     # all 474 tests
 pytest tests/unit/                         # unit only
 pytest tests/integration/                  # integration only (full HTTP stack)
 ```
@@ -206,11 +208,11 @@ tests/
 ├── unit/
 │   ├── test_json_canon.py               # Canonicalization, key validation, metadata validation
 │   ├── test_token_service.py            # PAT creation, validation, revocation, prefix scoping
-│   ├── test_memory_service.py           # Store, retrieve, list, delete, prefix enforcement at service layer
+│   ├── test_memory_service.py           # Store, retrieve, retrieve_batch, list, delete, prefix enforcement at service layer
 │   ├── test_search.py                   # FTS5: content extraction, indexing, search, namespace isolation, audit
 │   ├── test_briefing.py                 # Briefing: prefixes, recency, empty namespace, audit
 │   ├── test_account_service.py          # Accounts, magic links, sessions, brokered accounts
-│   ├── test_rate_limiter.py             # Sliding window rate limiter
+│   ├── test_rate_limiter.py             # Sliding window rate limiter, cost parameter for batch ops
 │   ├── test_email_service.py            # SMTP email service, retry logic
 │   ├── test_startup_validation.py       # Startup checks (SECRET_KEY, ADMIN_API_KEY)
 │   ├── test_admin.py                    # Admin auth, backup, freeze/thaw

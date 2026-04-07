@@ -24,6 +24,10 @@ class RetrieveRequest(BaseModel):
     key: str = Field(..., description="Document key to retrieve")
 
 
+class BatchRetrieveRequest(BaseModel):
+    keys: list[str] = Field(..., min_length=1, description="Document keys to retrieve (max 50)")
+
+
 class ListRequest(BaseModel):
     prefix: str | None = Field(None, description="Optional prefix filter")
     limit: int = Field(50, ge=1, le=200, description="Page size (max 200)")
@@ -56,6 +60,10 @@ class RetrieveResponseFound(BaseModel):
 class RetrieveResponseNotFound(BaseModel):
     found: bool = False
     key: str
+
+
+class BatchRetrieveResponse(BaseModel):
+    results: list[RetrieveResponseFound | RetrieveResponseNotFound]
 
 
 class ListKeyEntry(BaseModel):

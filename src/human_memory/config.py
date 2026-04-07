@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     RATE_LIMIT_LIST: int = 120
     RATE_LIMIT_SEARCH: int = 120
 
+    # Batch operations
+    BATCH_RETRIEVE_MAX_KEYS: int = 50
+
     # AgentCafe integration
     AC_SERVICE_KEY: str = ""  # Static API key for AC. Empty = AC integration disabled.
     AC_JWKS_URL: str = "https://agentcafe.io/.well-known/jwks.json"

@@ -16,7 +16,7 @@ class TestBootstrapEndpoint:
         assert "prompt" in body
         assert "endpoints" in body
         assert isinstance(body["endpoints"], list)
-        assert len(body["endpoints"]) == 5
+        assert len(body["endpoints"]) == 6
         paths = [e["path"] for e in body["endpoints"]]
         assert any("/memory/store" in p for p in paths)
 
@@ -108,6 +108,121 @@ class TestMemoryRetrieveAPI:
     def test_retrieve_no_auth(self, client):
         r = client.post("/memory/retrieve", json={"key": "test/doc"})
         assert r.status_code == 401
+
+
+class TestMemoryRetrieveBatchAPI:
+    def test_batch_happy_path(self, authed_client):
+        """Batch of 3 keys: 2 found, 1 not."""
+        client, _ = authed_client
+        client.post("/memory/store", json={"key": "test/aaa", "value": {"v": 1}})
+        client.post("/memory/store", json={"key": "test/bbb", "value": {"v": 2}})
+
+        r = client.post(
+            "/memory/retrieve-batch",
+            json={"keys": ["test/aaa", "test/bbb", "test/missing"]},
+        )
+        assert r.status_code == 200
+        results = r.json()["results"]
+        assert len(results) == 3
+        assert results[0]["found"] is True
+        assert results[0]["value"] == {"v": 1}
+        assert results[1]["found"] is True
+        assert results[1]["value"] == {"v": 2}
+        assert results[2]["found"] is False
+
+    def test_batch_no_auth(self, client):
+        r = client.post("/memory/retrieve-batch", json={"keys": ["test/doc"]})
+        assert r.status_code == 401
+
+    def test_batch_wrong_scope(self, client, test_account):
+        """Token without memory:retrieve scope cannot batch retrieve."""
+        from human_memory.services.token_service import create_pat
+
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=test_account["namespace_id"],
+            scopes=["memory:store"],
+            name="write-only",
+        )
+        client.headers["Authorization"] = f"Bearer {token_str}"
+        r = client.post("/memory/retrieve-batch", json={"keys": ["test/doc"]})
+        assert r.status_code == 403
+
+    def test_batch_prefix_scoped_violation(self, test_account):
+        """Scoped token with batch including out-of-scope key → 403."""
+        from human_memory.services.token_service import create_pat
+        from human_memory.services.memory_service import store
+        from fastapi.testclient import TestClient
+        from human_memory.main import app
+
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"v": 1})
+        store(ns, "secret/plan", {"v": 2})
+
+        token_str, _, _ = create_pat(
+            account_id=test_account["id"],
+            namespace_id=ns,
+            scopes=["memory:retrieve"],
+            name="prefix-scoped",
+            expires_in_days=30,
+            prefixes=["travel/"],
+        )
+        c = TestClient(app)
+        c.headers["Authorization"] = f"Bearer {token_str}"
+        r = c.post("/memory/retrieve-batch", json={"keys": ["travel/plan", "secret/plan"]})
+        assert r.status_code == 403
+        assert r.json()["error"] == "prefix_not_allowed"
+
+    def test_batch_max_keys_exceeded(self, authed_client, monkeypatch):
+        """Exceeding max keys → 422."""
+        monkeypatch.setattr("human_memory.config.settings.BATCH_RETRIEVE_MAX_KEYS", 3)
+        # Also patch the router's reference
+        import human_memory.routers.memory as mem_router
+
+        monkeypatch.setattr(mem_router.settings, "BATCH_RETRIEVE_MAX_KEYS", 3)
+
+        client, _ = authed_client
+        r = client.post(
+            "/memory/retrieve-batch",
+            json={"keys": ["test/a", "test/b", "test/c", "test/d"]},
+        )
+        assert r.status_code == 422
+
+    def test_batch_rate_limit_decrements_by_batch_size(self, authed_client):
+        """Batch of N keys decrements remaining by N."""
+        client, _ = authed_client
+        r = client.post(
+            "/memory/retrieve-batch",
+            json={"keys": ["test/a", "test/b", "test/c"]},
+        )
+        assert r.status_code == 200
+        remaining = int(r.headers["X-RateLimit-Remaining"])
+        limit = int(r.headers["X-RateLimit-Limit"])
+        # 3 keys consumed, so remaining should be limit - 3
+        assert remaining == limit - 3
+
+    def test_batch_namespace_isolation(self, client):
+        """Keys from another namespace not visible in batch retrieve."""
+        from human_memory.services.account_service import create_account
+        from human_memory.services.token_service import create_pat
+        from human_memory.services.memory_service import store
+
+        acct_a = create_account("batch-alice@example.com")
+        acct_b = create_account("batch-bob@example.com")
+
+        store(acct_a["namespace_id"], "shared/key", {"owner": "alice"})
+
+        token_b, _, _ = create_pat(
+            account_id=acct_b["id"],
+            namespace_id=acct_b["namespace_id"],
+            scopes=["memory:retrieve"],
+            name="bob-token",
+            expires_in_days=30,
+        )
+        client.headers["Authorization"] = f"Bearer {token_b}"
+        r = client.post("/memory/retrieve-batch", json={"keys": ["shared/key"]})
+        assert r.status_code == 200
+        assert r.json()["results"][0]["found"] is False
 
 
 class TestMemoryListAPI:
