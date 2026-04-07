@@ -90,9 +90,11 @@
 
 ---
 
-## Phase 4: Demand Validation (Weeks 5-9)
+## Phase 4: Demand Validation (Weeks 5-9) — IN PROGRESS
 
 **Goal:** Answer "does anyone need this?" Evidence-based, not assumption-based.
+
+**Status (2026-04-07):** AC onboarding complete (originally Phase 5, pulled forward). Live on AC Menu with 7-day quarantine until 2026-04-14. Isolated agent testing S1 complete; S5/S6 pending. Cross-model testing and human user study not yet started.
 
 | # | Item | Effort | Details |
 |---|------|--------|---------|
@@ -101,7 +103,7 @@
 | 4.3 | Human user study (5 people) | L | Measure: setup completion rate, dashboard comprehension, delete confidence, perceived value. Screen recordings. |
 | 4.4 | Pricing page | M | No billing needed. Present tiers + "early access" signup form. Test willingness-to-pay signal. |
 | 4.5 | Repositioning decision | S | If 4.3 reveals humans value audit/visibility over persistence, reposition from "memory for agents" to "human's audit layer for agent-created persistent state." Decision point, not code. |
-| 4.6 | Per-token usage counts in dashboard | M | Add `usage_count` to dashboard token view. Visibility into which tokens are active. |
+| ~~4.6~~ | ~~Per-token usage counts in dashboard~~ | ~~M~~ | **DONE.** Per-token usage counts on dashboard via `idx_audit_token_jti` index (schema v8). Shipped with Production Readiness (PR #18). |
 
 **Acceptance criteria:**
 - Cross-model results documented; convergent vs Claude-specific behaviors identified
@@ -116,16 +118,18 @@
 
 ## Phase 5: Platform Readiness (Weeks 9-16)
 
-**Goal:** Scale beyond single-user. Human-proof auth. AC onboarding. Operational hardening.
+**Goal:** Scale beyond single-user. Human-proof auth. Operational hardening.
 
 **Prerequisite:** Phase 4 validates demand.
+
+**Status (2026-04-07):** AC onboarding items (5.2–5.4) pulled forward to Production Readiness phase and shipped. Published on AC Menu 2026-04-07. Remaining items (5.1, 5.5–5.8) await Phase 4 gate.
 
 | # | Item | Effort | Details |
 |---|------|--------|---------|
 | 5.1 | WebAuthn/passkeys for dashboard | L | Replace magic link auth for destructive ops. Keep magic link for initial account creation; require WebAuthn enrollment before granting delete. Closes the existential trust gap (all 3 reviewers flagged). |
-| 5.2 | AC onboarding: nullable email migration | M | `accounts.email` becomes nullable. Add `account_type` column (`standalone`/`brokered`). |
-| 5.3 | AC onboarding: PAT block for brokered accounts | S | Brokered accounts can't create PATs (they use AC artifacts). |
-| 5.4 | AC onboarding: kill synthetic email | S | Remove `ac_{hash}@ac.internal` pattern. Brokered accounts have `email=NULL`. |
+| ~~5.2~~ | ~~AC onboarding: nullable email migration~~ | ~~M~~ | **DONE.** `accounts.email` nullable, `account_type` column. Schema v7. Shipped with Production Readiness (PR #18). |
+| ~~5.3~~ | ~~AC onboarding: PAT block for brokered accounts~~ | ~~S~~ | **DONE.** Brokered accounts return 403 on PAT creation + magic link. Shipped with Production Readiness (PR #18). |
+| ~~5.4~~ | ~~AC onboarding: kill synthetic email~~ | ~~S~~ | **DONE.** Brokered accounts have `email=NULL`. Shipped with Production Readiness (PR #18). |
 | 5.5 | AC onboarding: share conftest.py | S | Extract shareable test fixtures for AC team. |
 | 5.6 | FTS5 external-content migration | M | Eliminate data duplication. `content=memory_entries` with triggers. |
 | 5.7 | WAL archiving to S3 | M | Meet design doc RPO <= 1 hour requirement. |
@@ -162,6 +166,8 @@ Phase 1 (Trust Floor) ───────────────────�
 
 Phases 2 and 3 can run in parallel after Phase 1. Phase 4 requires 1+2. Phase 5 requires Phase 4 go/no-go. Phase 6 is demand-driven.
 
+**Note (2026-04-07):** AC onboarding (5.2–5.4) was pulled forward and shipped during Production Readiness, before Phase 4 gate. This was justified because the brokered account model was needed to test AC integration end-to-end, and AC Menu publication enables demand validation through real agent traffic.
+
 ---
 
 ## Decision Points
@@ -193,7 +199,7 @@ Phases 1-3 (engineering): 4-7 weeks. Phase 4 (validation): 3-5 weeks. Phase 5+ c
 
 ## Verification (after each phase)
 
-- `pytest` — all tests pass (329+ baseline, growing)
+- `pytest` — all tests pass (474 as of 2026-04-07)
 - `scripts/live-test.sh` — 20 checks against deployed instance
 - Manual browser check: browse page, audit log, setup page
 - `/health` endpoint review for new fields
