@@ -6,6 +6,7 @@ from human_memory.services.memory_service import (
     MemoryOperationError,
     store,
     retrieve,
+    retrieve_batch,
     list_keys,
     delete_key,
     delete_by_prefix,
@@ -488,6 +489,104 @@ class TestProvenance:
         doc = retrieve(ns, "prov/missing")
         assert doc["found"] is False
         assert "created_by_jti" not in doc
+
+
+class TestRetrieveBatch:
+    """Tests for retrieve_batch() — batch retrieval of multiple keys."""
+
+    def test_all_found(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/aaa", {"v": 1})
+        store(ns, "test/bbb", {"v": 2})
+        store(ns, "test/ccc", {"v": 3})
+
+        result = retrieve_batch(ns, ["test/aaa", "test/bbb", "test/ccc"], max_keys=50)
+        assert len(result["results"]) == 3
+        assert all(r["found"] is True for r in result["results"])
+
+    def test_mixed_found_not_found(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/exists", {"v": 1})
+
+        result = retrieve_batch(ns, ["test/exists", "test/missing"], max_keys=50)
+        assert len(result["results"]) == 2
+        assert result["results"][0]["found"] is True
+        assert result["results"][0]["value"] == {"v": 1}
+        assert result["results"][1]["found"] is False
+        assert result["results"][1]["key"] == "test/missing"
+
+    def test_preserves_request_order(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/zzz", {"v": 3})
+        store(ns, "test/aaa", {"v": 1})
+        store(ns, "test/mmm", {"v": 2})
+
+        result = retrieve_batch(ns, ["test/zzz", "test/aaa", "test/mmm"], max_keys=50)
+        keys = [r["key"] for r in result["results"]]
+        assert keys == ["test/zzz", "test/aaa", "test/mmm"]
+
+    def test_deduplicates_keys(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/doc", {"v": 1})
+
+        result = retrieve_batch(ns, ["test/doc", "test/doc", "test/doc"], max_keys=50)
+        assert len(result["results"]) == 1
+        assert result["results"][0]["key"] == "test/doc"
+
+    def test_invalid_key_rejects_whole_batch(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "test/good", {"v": 1})
+
+        with pytest.raises(MemoryOperationError) as exc_info:
+            retrieve_batch(ns, ["test/good", "BAD KEY!"], max_keys=50)
+        assert exc_info.value.error_code == "invalid_key"
+
+    def test_prefix_violation_rejects_whole_batch(self, test_account):
+        ns = test_account["namespace_id"]
+        store(ns, "travel/plan", {"v": 1})
+        store(ns, "secret/plan", {"v": 2})
+
+        with pytest.raises(MemoryOperationError) as exc_info:
+            retrieve_batch(
+                ns,
+                ["travel/plan", "secret/plan"],
+                max_keys=50,
+                allowed_prefixes=["travel/"],
+            )
+        assert exc_info.value.error_code == "prefix_not_allowed"
+
+    def test_exceeds_max_keys(self, test_account):
+        ns = test_account["namespace_id"]
+        keys = [f"test/doc-{i:03d}" for i in range(10)]
+
+        with pytest.raises(MemoryOperationError) as exc_info:
+            retrieve_batch(ns, keys, max_keys=5)
+        assert exc_info.value.status_code == 422
+
+    def test_empty_keys_list(self, test_account):
+        ns = test_account["namespace_id"]
+        with pytest.raises(MemoryOperationError) as exc_info:
+            retrieve_batch(ns, [], max_keys=50)
+        assert exc_info.value.status_code == 422
+
+    def test_audit_logged_per_key(self, test_account):
+        from human_memory.services import audit_service
+
+        ns = test_account["namespace_id"]
+        store(ns, "test/logged-a", {"v": 1})
+
+        retrieve_batch(ns, ["test/logged-a", "test/logged-b"], max_keys=50)
+
+        log = audit_service.get_audit_log(ns, limit=20)
+        retrieve_entries = [
+            e
+            for e in log["entries"]
+            if e["operation"] == "retrieve" and e["key"] in ("test/logged-a", "test/logged-b")
+        ]
+        assert len(retrieve_entries) >= 2
+        results = {e["key"]: e["result"] for e in retrieve_entries}
+        assert results["test/logged-a"] == "success"
+        assert results["test/logged-b"] == "not_found"
 
 
 class TestStoreAtomicity:

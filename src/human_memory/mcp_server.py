@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 
 from human_memory.middleware.auth_middleware import get_current_token_claims
 from human_memory.models.auth import TokenClaims
+from human_memory.config import settings
 from human_memory.services import memory_service
 from human_memory.services.memory_service import MemoryOperationError
 
@@ -68,6 +69,24 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "human_memory_retrieve_batch",
+        "description": (
+            "Retrieve multiple documents by exact keys in one request (max 50). "
+            "Each key returns found: true with the document or found: false."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "keys": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Document keys to retrieve (1-50)",
+                },
+            },
+            "required": ["keys"],
+        },
+    },
+    {
         "name": "human_memory_list",
         "description": "List keys with optional prefix filter. Returns metadata only, never values.",
         "inputSchema": {
@@ -108,6 +127,7 @@ TOOL_DEFINITIONS = [
 SCOPE_MAP = {
     "human_memory_store": "memory:store",
     "human_memory_retrieve": "memory:retrieve",
+    "human_memory_retrieve_batch": "memory:retrieve",
     "human_memory_list": "memory:list",
     "human_memory_search": "memory:search",
     "human_memory_briefing": "memory:list",
@@ -150,6 +170,16 @@ def _dispatch_tool(name: str, arguments: dict, claims: TokenClaims) -> dict:
         return memory_service.retrieve(
             namespace_id=ns,
             key=arguments["key"],
+            issuer_id=claims.iss,
+            token_jti=claims.jti,
+            allowed_prefixes=claims.prefixes,
+        )
+
+    if name == "human_memory_retrieve_batch":
+        return memory_service.retrieve_batch(
+            namespace_id=ns,
+            keys=arguments["keys"],
+            max_keys=settings.BATCH_RETRIEVE_MAX_KEYS,
             issuer_id=claims.iss,
             token_jti=claims.jti,
             allowed_prefixes=claims.prefixes,

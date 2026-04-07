@@ -108,6 +108,35 @@ def get_endpoint_schemas() -> list[dict]:
         },
         {
             "method": "POST",
+            "path": f"{base}/memory/retrieve-batch",
+            "description": "Retrieve multiple documents by exact keys in one request (max 50)",
+            "scope": "memory:retrieve",
+            "request": {
+                "keys": [
+                    "travel/tokyo-2026/plan",
+                    "travel/tokyo-2026/budget",
+                ],
+            },
+            "response_example": {
+                "results": [
+                    {
+                        "found": True,
+                        "key": "travel/tokyo-2026/plan",
+                        "value": {"any": "json document"},
+                        "revision": 3,
+                        "size_bytes": 812,
+                        "updated_at": "2026-03-28T14:23:00Z",
+                        "metadata": None,
+                    },
+                    {
+                        "found": False,
+                        "key": "travel/tokyo-2026/budget",
+                    },
+                ],
+            },
+        },
+        {
+            "method": "POST",
             "path": f"{base}/memory/list",
             "description": "List keys by prefix (metadata only, never values)",
             "scope": "memory:list",

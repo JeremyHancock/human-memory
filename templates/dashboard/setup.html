@@ -54,6 +54,11 @@ curl -X POST {{ base_url }}/memory/retrieve \
                     <td>Retrieve a document by exact key</td>
                 </tr>
                 <tr>
+                    <td><code>POST /memory/retrieve-batch</code></td>
+                    <td><span class="badge badge-muted">memory:retrieve</span></td>
+                    <td>Retrieve multiple documents by keys (max 50 per request)</td>
+                </tr>
+                <tr>
                     <td><code>POST /memory/list</code></td>
                     <td><span class="badge badge-muted">memory:list</span></td>
                     <td>List keys by prefix (metadata only)</td>

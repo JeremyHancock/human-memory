@@ -46,7 +46,7 @@ class TestEndpointSchemas:
     def test_returns_list(self):
         schemas = get_endpoint_schemas()
         assert isinstance(schemas, list)
-        assert len(schemas) == 5
+        assert len(schemas) == 6
 
     def test_all_memory_endpoints_present(self):
         schemas = get_endpoint_schemas()
@@ -55,6 +55,7 @@ class TestEndpointSchemas:
             "/memory/briefing",
             "/memory/store",
             "/memory/retrieve",
+            "/memory/retrieve-batch",
             "/memory/list",
             "/memory/search",
         ]:
@@ -79,7 +80,7 @@ class TestEndpointSchemas:
 
     def test_retrieve_shows_found_field(self):
         schemas = get_endpoint_schemas()
-        retrieve = next(s for s in schemas if "/memory/retrieve" in s["path"])
+        retrieve = next(s for s in schemas if s["path"].endswith("/memory/retrieve"))
         assert "found" in retrieve["response_example"]
 
     def test_scopes_are_valid(self):

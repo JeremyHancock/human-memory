@@ -99,7 +99,7 @@ class TestMCPProtocol:
 class TestMCPToolsList:
     """Tool discovery via tools/list."""
 
-    def test_lists_all_five_tools(self, client, test_account):
+    def test_lists_all_six_tools(self, client, test_account):
         token = _full_scope_token(test_account)
         r = _mcp_post(client, token, "tools/list")
         assert r.status_code == 200
@@ -107,6 +107,7 @@ class TestMCPToolsList:
         names = [t["name"] for t in tools]
         assert "human_memory_store" in names
         assert "human_memory_retrieve" in names
+        assert "human_memory_retrieve_batch" in names
         assert "human_memory_list" in names
         assert "human_memory_search" in names
         assert "human_memory_briefing" in names
@@ -215,6 +216,47 @@ class TestMCPToolCall:
         content = json.loads(r.json()["result"]["content"][0]["text"])
         assert content["total_results"] >= 1
 
+    def test_retrieve_batch(self, client, test_account):
+        token = _full_scope_token(test_account)
+
+        # Store two docs
+        _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_store",
+                "arguments": {"key": "test/batch-a", "value": {"v": 1}},
+            },
+        )
+        _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_store",
+                "arguments": {"key": "test/batch-b", "value": {"v": 2}},
+            },
+        )
+
+        # Batch retrieve: 2 found, 1 not
+        r = _mcp_post(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "human_memory_retrieve_batch",
+                "arguments": {"keys": ["test/batch-a", "test/batch-b", "test/batch-c"]},
+            },
+        )
+        assert r.status_code == 200
+        content = json.loads(r.json()["result"]["content"][0]["text"])
+        results = content["results"]
+        assert len(results) == 3
+        assert results[0]["found"] is True
+        assert results[1]["found"] is True
+        assert results[2]["found"] is False
+
     def test_briefing(self, client, test_account):
         token = _full_scope_token(test_account)
         r = _mcp_post(
@@ -295,3 +337,4 @@ class TestMCPDiscoveryEndpoint:
         assert data["endpoint"] == "/mcp"
         assert data["transport"] == "streamable-http"
         assert "human_memory_store" in data["tools"]
+        assert "human_memory_retrieve_batch" in data["tools"]

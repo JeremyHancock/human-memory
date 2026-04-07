@@ -25,8 +25,12 @@ class SlidingWindowRateLimiter:
         }
         return limits.get(operation, 60)
 
-    def check(self, namespace_id: str, operation: str) -> dict:
-        """Check rate limit. Returns dict with limit, remaining, and retry_after (None if allowed)."""
+    def check(self, namespace_id: str, operation: str, cost: int = 1) -> dict:
+        """Check rate limit. Returns dict with limit, remaining, and retry_after (None if allowed).
+
+        Args:
+            cost: Number of units this request costs (e.g., number of keys in a batch).
+        """
         key = f"{namespace_id}:{operation}"
         limit = self._get_limit(operation)
         now = time.monotonic()
@@ -39,18 +43,22 @@ class SlidingWindowRateLimiter:
             self._windows[key] = [t for t in timestamps if t > cutoff]
             timestamps = self._windows[key]
 
-            if len(timestamps) >= limit:
+            if len(timestamps) + cost > limit:
                 # Calculate retry-after
-                oldest = timestamps[0]
-                retry_after = int(oldest + window - now) + 1
+                if timestamps:
+                    oldest = timestamps[0]
+                    retry_after = int(oldest + window - now) + 1
+                else:
+                    retry_after = 1
                 return {
                     "limit": limit,
-                    "remaining": 0,
+                    "remaining": max(0, limit - len(timestamps)),
                     "retry_after": max(1, retry_after),
                 }
 
-            # Allow request
-            timestamps.append(now)
+            # Allow request — append cost timestamps
+            for _ in range(cost):
+                timestamps.append(now)
             return {
                 "limit": limit,
                 "remaining": limit - len(timestamps),
@@ -62,9 +70,9 @@ class SlidingWindowRateLimiter:
 rate_limiter = SlidingWindowRateLimiter()
 
 
-def check_rate_limit(namespace_id: str, operation: str) -> dict:
+def check_rate_limit(namespace_id: str, operation: str, cost: int = 1) -> dict:
     """Check rate limit and raise 429 if exceeded. Returns limit info for headers."""
-    info = rate_limiter.check(namespace_id, operation)
+    info = rate_limiter.check(namespace_id, operation, cost=cost)
     if info["retry_after"] is not None:
         raise HTTPException(
             status_code=429,
