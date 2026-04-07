@@ -520,6 +520,66 @@ class TestMigrateFromV6:
         finally:
             conn.close()
 
+    def test_migrates_with_fk_referencing_data(self, tmp_path, monkeypatch):
+        """v6→v7 must succeed when accounts has PATs and sessions referencing it.
+
+        This is the exact scenario that broke production: DROP TABLE accounts
+        fails with FOREIGN KEY constraint when child rows exist in
+        personal_access_tokens and sessions. PRAGMA foreign_keys=OFF is a
+        no-op inside a transaction, so it must be set before BEGIN.
+        """
+        db_path = str(tmp_path / "v6_fk.db")
+        _create_v6_db(db_path)
+
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            # Insert account
+            conn.execute(
+                "INSERT INTO accounts (id, email, namespace_id) VALUES (?, ?, ?)",
+                ("hm_fk", "fk@example.com", "ns_fk"),
+            )
+            # Insert PAT referencing account (FK child row)
+            conn.execute(
+                "INSERT INTO personal_access_tokens "
+                "(jti, account_id, name, scopes_json, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    "pat_fk",
+                    "hm_fk",
+                    "test-token",
+                    '["memory:store"]',
+                    "2026-01-01T00:00:00Z",
+                    "2027-01-01T00:00:00Z",
+                ),
+            )
+            # Insert session referencing account (FK child row)
+            conn.execute(
+                "INSERT INTO sessions (id, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                ("sess_fk", "hm_fk", "2026-01-01T00:00:00Z", "2027-01-01T00:00:00Z"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        monkeypatch.setattr("human_memory.database.get_database_path", lambda: Path(db_path))
+        init_database()
+
+        # Verify migration succeeded and data survived
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "SELECT account_type FROM accounts WHERE id = ?", ("hm_fk",)
+            ).fetchone()
+            assert row["account_type"] == "direct"
+            pat = conn.execute(
+                "SELECT account_id FROM personal_access_tokens WHERE jti = ?", ("pat_fk",)
+            ).fetchone()
+            assert pat["account_id"] == "hm_fk"
+        finally:
+            conn.close()
+
     def test_email_nullable_after_migration(self, tmp_path, monkeypatch):
         """After v7 migration, email column should accept NULL."""
         db_path = str(tmp_path / "v6_null.db")
