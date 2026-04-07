@@ -30,7 +30,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Batch Retrieve: Complete.** `POST /memory/retrieve-batch` — retrieve up to 50 keys in one request. Rate limiter charges per key (`cost` parameter). Reject-whole-batch on invalid key or prefix violation (no partial results). Deduplication preserving request order. Per-key audit logging. MCP tool `human_memory_retrieve_batch`. Bootstrap + setup guide updated. 474 tests.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. **Next: Phase 4 (Demand Validation).**
+**Isolated Agent Testing: In Progress.** `scripts/agent-harness/` — OpenRouter-based harness running agents with verified isolation (no source code access). Three scenarios: S1 (basic adoption), S5 (API comprehension), S6 (natural workflow). S1 complete with `anthropic/claude-sonnet-4`. Key findings: agent adopted HM organically, hit undocumented metadata constraint (fixed), write_file path bug (fixed). S5 and S6 pending (OpenRouter credits). Results in `scripts/agent-harness/results/`.
+
+**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. **Next: Phase 4 (Demand Validation) — isolated agent testing underway.**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -134,6 +136,8 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `docs/integration/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
 | `src/human_memory/utils/csrf.py` | CSRF protection — shared `verify_csrf` dependency used by both auth and dashboard routers |
 | `src/human_memory/utils/bootstrap.py` | Bootstrap prompt + endpoint schemas — single source of truth for agent onboarding |
+| `scripts/agent-harness/harness.py` | Isolated agent test harness — OpenRouter/OpenAI SDK, sandboxed tools |
+| `scripts/agent-harness/scenarios.py` | S1/S5/S6 scenario definitions for agent testing |
 
 ## Files to Skip
 
