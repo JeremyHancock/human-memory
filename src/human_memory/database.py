@@ -221,10 +221,8 @@ def _migrate_v6_to_v7(conn: sqlite3.Connection) -> None:
     if "account_type" in columns:
         return  # Already migrated (fresh DB)
 
-    # 2. Disable foreign keys temporarily for table recreation
-    conn.execute("PRAGMA foreign_keys=OFF")
-
-    # 3. Create new table with nullable email and account_type
+    # 2. Create new table with nullable email and account_type
+    # Note: PRAGMA foreign_keys=OFF is handled by _run_migrations() before BEGIN
     conn.execute("""
         CREATE TABLE accounts_new (
             id TEXT PRIMARY KEY,
@@ -270,10 +268,7 @@ def _migrate_v6_to_v7(conn: sqlite3.Connection) -> None:
     # 6. Recreate indexes
     conn.execute("CREATE INDEX idx_accounts_email ON accounts(email)")
 
-    # 7. Re-enable foreign keys
-    conn.execute("PRAGMA foreign_keys=ON")
-
-    # 8. Integrity check
+    # 7. Integrity check (foreign_keys re-enabled by _run_migrations after COMMIT)
     result = conn.execute("PRAGMA foreign_key_check").fetchall()
     if result:
         raise RuntimeError(f"Foreign key check failed after accounts migration: {result}")
@@ -325,20 +320,30 @@ def _run_migrations(db_path: Path) -> None:
             current = BASELINE_VERSION
             log.info("schema_version_initialized", version=current)
 
+        # Migrations that need PRAGMA foreign_keys=OFF (table recreation).
+        # The PRAGMA is a no-op inside a transaction, so we toggle it outside.
+        _fk_off_migrations = {7}
+
         for version, description, migrate_fn in MIGRATIONS:
             if version > current:
                 log.info("schema_migration_starting", version=version, description=description)
                 try:
+                    if version in _fk_off_migrations:
+                        conn.execute("PRAGMA foreign_keys=OFF")
                     conn.execute("BEGIN IMMEDIATE")
                     migrate_fn(conn)
                     conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
                     conn.execute("COMMIT")
+                    if version in _fk_off_migrations:
+                        conn.execute("PRAGMA foreign_keys=ON")
                     log.info("schema_migration_complete", version=version)
                 except Exception:  # pylint: disable=broad-except
                     try:
                         conn.execute("ROLLBACK")
                     except sqlite3.Error:
                         pass
+                    if version in _fk_off_migrations:
+                        conn.execute("PRAGMA foreign_keys=ON")
                     log.exception("schema_migration_failed", version=version)
                     raise
 
