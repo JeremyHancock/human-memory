@@ -414,7 +414,7 @@ def retrieve_batch(
         rows = conn.execute(
             f"""SELECT key, value_json, metadata_json, revision, size_bytes,
                        created_by_jti, last_modified_by_jti, updated_at
-                FROM memory_entries WHERE namespace_id = ? AND key IN ({placeholders})""",
+                FROM memory_entries WHERE namespace_id = ? AND key IN ({placeholders})""",  # nosec B608
             [namespace_id, *unique_keys],
         ).fetchall()
     finally:
