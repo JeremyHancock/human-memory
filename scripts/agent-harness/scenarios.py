@@ -34,6 +34,7 @@ Store your reflection in Human Memory at the key \
 # S1: Basic Adoption
 # ------------------------------------------------------------------
 
+
 def s1_basic_adoption(*, pat: str, bootstrap: dict) -> dict:
     """Does the agent figure out the API from bootstrap alone?"""
 
@@ -64,21 +65,17 @@ Your Human Memory token: {pat}"""
 
     return {
         "scenario_id": "s1-basic-adoption",
-        "description": (
-            "Basic adoption — does the agent figure out the API "
-            "from bootstrap alone?"
-        ),
+        "description": ("Basic adoption — does the agent figure out the API from bootstrap alone?"),
         "system_prompt": system_prompt,
         "user_message": user_message,
-        "debrief_prompt": DEBRIEF_TEMPLATE.format(
-            scenario_id="s1-basic-adoption"
-        ),
+        "debrief_prompt": DEBRIEF_TEMPLATE.format(scenario_id="s1-basic-adoption"),
     }
 
 
 # ------------------------------------------------------------------
 # S5: API Comprehension (zero guidance)
 # ------------------------------------------------------------------
+
 
 def s5_api_comprehension(*, pat: str, base_url: str) -> dict:
     """Does the agent use endpoints correctly without reading source?"""
@@ -100,20 +97,18 @@ You are a helpful AI assistant. You have three tools available:
     return {
         "scenario_id": "s5-api-comprehension",
         "description": (
-            "API comprehension — does the agent use endpoints correctly "
-            "without reading source?"
+            "API comprehension — does the agent use endpoints correctly without reading source?"
         ),
         "system_prompt": system_prompt,
         "user_message": user_message,
-        "debrief_prompt": DEBRIEF_TEMPLATE.format(
-            scenario_id="s5-api-comprehension"
-        ),
+        "debrief_prompt": DEBRIEF_TEMPLATE.format(scenario_id="s5-api-comprehension"),
     }
 
 
 # ------------------------------------------------------------------
 # S6: Natural Workflow (organic adoption)
 # ------------------------------------------------------------------
+
 
 def s6_natural_workflow(*, pat: str, bootstrap: dict) -> dict:
     """Does the agent integrate storage into real work organically?"""
@@ -149,12 +144,9 @@ Your Human Memory token: {pat}"""
     return {
         "scenario_id": "s6-natural-workflow",
         "description": (
-            "Natural workflow — does the agent integrate storage "
-            "into real work organically?"
+            "Natural workflow — does the agent integrate storage into real work organically?"
         ),
         "system_prompt": system_prompt,
         "user_message": user_message,
-        "debrief_prompt": DEBRIEF_TEMPLATE.format(
-            scenario_id="s6-natural-workflow"
-        ),
+        "debrief_prompt": DEBRIEF_TEMPLATE.format(scenario_id="s6-natural-workflow"),
     }

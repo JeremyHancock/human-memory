@@ -249,9 +249,7 @@ def main():
         sys.exit(1)
 
     output_dir = Path(args.output_dir)
-    scenarios_to_run = (
-        ["s1", "s5", "s6"] if args.scenario == "all" else [args.scenario]
-    )
+    scenarios_to_run = ["s1", "s5", "s6"] if args.scenario == "all" else [args.scenario]
 
     results = {}
     for name in scenarios_to_run:
@@ -272,6 +270,7 @@ def main():
         except Exception as exc:
             print(f"\nError in {name}: {exc}", file=sys.stderr)
             import traceback
+
             traceback.print_exc()
 
     # Multi-scenario summary

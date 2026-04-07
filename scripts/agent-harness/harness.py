@@ -264,12 +264,15 @@ class AgentHarness:
         ]
         tools = self.get_tools()
 
-        self._log("session_start", {
-            "scenario_id": scenario_id,
-            "model": self.model,
-            "hm_base_url": self.hm_base_url,
-            "work_dir": self.work_dir,
-        })
+        self._log(
+            "session_start",
+            {
+                "scenario_id": scenario_id,
+                "model": self.model,
+                "hm_base_url": self.hm_base_url,
+                "work_dir": self.work_dir,
+            },
+        )
         self._log("system_prompt", {"content": system_prompt})
         self._log("user_message", {"content": user_message, "phase": "task"})
 
@@ -284,9 +287,13 @@ class AgentHarness:
         # --- Debrief phase ---
         if debrief_prompt:
             messages.append({"role": "user", "content": debrief_prompt})
-            self._log("user_message", {
-                "content": debrief_prompt, "phase": "debrief",
-            })
+            self._log(
+                "user_message",
+                {
+                    "content": debrief_prompt,
+                    "phase": "debrief",
+                },
+            )
             messages = self._loop(
                 messages=messages,
                 tools=tools,
@@ -355,22 +362,27 @@ class AgentHarness:
                         args = json.loads(tc.function.arguments)
                     except (json.JSONDecodeError, TypeError):
                         args = tc.function.arguments
-                    content_log.append({
-                        "type": "tool_use",
-                        "id": tc.id,
-                        "name": tc.function.name,
-                        "input": args,
-                    })
+                    content_log.append(
+                        {
+                            "type": "tool_use",
+                            "id": tc.id,
+                            "name": tc.function.name,
+                            "input": args,
+                        }
+                    )
 
-            self._log("assistant_message", {
-                "content": content_log,
-                "stop_reason": choice.finish_reason,
-                "phase": phase,
-                "usage": {
-                    "input_tokens": usage.prompt_tokens if usage else 0,
-                    "output_tokens": usage.completion_tokens if usage else 0,
+            self._log(
+                "assistant_message",
+                {
+                    "content": content_log,
+                    "stop_reason": choice.finish_reason,
+                    "phase": phase,
+                    "usage": {
+                        "input_tokens": usage.prompt_tokens if usage else 0,
+                        "output_tokens": usage.completion_tokens if usage else 0,
+                    },
                 },
-            })
+            )
 
             # Append assistant message for API round-trip
             assistant_msg: dict = {"role": "assistant"}
@@ -402,27 +414,35 @@ class AgentHarness:
                 except (json.JSONDecodeError, TypeError):
                     args = {}
                 result_str = self.execute_tool(tc.function.name, args)
-                self._log("tool_result", {
-                    "tool_use_id": tc.id,
-                    "tool": tc.function.name,
-                    "input": args,
-                    "result": json.loads(result_str)
-                    if not result_str.endswith("(truncated)")
-                    else result_str,
-                    "phase": phase,
-                })
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": result_str,
-                })
+                self._log(
+                    "tool_result",
+                    {
+                        "tool_use_id": tc.id,
+                        "tool": tc.function.name,
+                        "input": args,
+                        "result": json.loads(result_str)
+                        if not result_str.endswith("(truncated)")
+                        else result_str,
+                        "phase": phase,
+                    },
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": result_str,
+                    }
+                )
 
             turns += 1
 
         if turns >= max_turns:
-            self._log("warning", {
-                "message": f"Hit max turns ({max_turns}) in {phase} phase",
-            })
+            self._log(
+                "warning",
+                {
+                    "message": f"Hit max turns ({max_turns}) in {phase} phase",
+                },
+            )
 
         return messages
 
@@ -431,11 +451,13 @@ class AgentHarness:
     # ------------------------------------------------------------------
 
     def _log(self, event_type: str, data: dict):
-        self.transcript.append({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "event": event_type,
-            **data,
-        })
+        self.transcript.append(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "event": event_type,
+                **data,
+            }
+        )
 
     def cleanup(self):
         """Clean up HTTP client."""
