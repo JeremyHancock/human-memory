@@ -81,8 +81,9 @@ def get_endpoint_schemas() -> list[dict]:
             },
             "request_optional": {
                 "if_revision": 3,
-                "metadata": {"tags": ["travel", "planning"]},
+                "metadata": {"category": "travel", "status": "draft"},
             },
+            "notes": "metadata values must be primitives (string, number, boolean) — no arrays or objects",
             "response_example": {
                 "status": "stored",
                 "key": "travel/tokyo-2026/plan",
