@@ -32,7 +32,9 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **Isolated Agent Testing: In Progress.** `scripts/agent-harness/` — OpenRouter-based harness running agents with verified isolation (no source code access). Three scenarios: S1 (basic adoption), S5 (API comprehension), S6 (natural workflow). S1 complete with `anthropic/claude-sonnet-4`. Key findings: agent adopted HM organically, hit undocumented metadata constraint (fixed), write_file path bug (fixed). S5 and S6 pending (OpenRouter credits). Results in `scripts/agent-harness/results/`.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. **Next: Phase 4 (Demand Validation) — isolated agent testing underway.**
+**AgentCafe Onboarding: Complete.** Published on AC Menu (2026-04-07). Service ID: `human-memory`. 7 actions (store, retrieve, retrieve-batch, list-keys, search, briefing, bootstrap). Jointly verified integration mode. 7-day quarantine (Tier-2 consent on all actions) lifts 2026-04-14. Curated agent-only OpenAPI spec at `docs/openapi-agentcafe.json`. Onboarding experience doc at `docs/integration/ac-onboarding-wizard-notes.md`.
+
+**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. AC onboarding (originally Phase 5) pulled forward and complete. **Next: Phase 4 (Demand Validation) — isolated agent testing + AC live traffic.**
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -134,6 +136,8 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `src/human_memory/routers/integration.py` | AC integration endpoints (account lifecycle, revocation) |
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
 | `docs/integration/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
+| `docs/integration/ac-onboarding-wizard-notes.md` | AC onboarding wizard experience — feedback for AC team |
+| `docs/openapi-agentcafe.json` | Curated agent-only OpenAPI spec for AC Menu onboarding |
 | `src/human_memory/utils/csrf.py` | CSRF protection — shared `verify_csrf` dependency used by both auth and dashboard routers |
 | `src/human_memory/utils/bootstrap.py` | Bootstrap prompt + endpoint schemas — single source of truth for agent onboarding |
 | `scripts/agent-harness/harness.py` | Isolated agent test harness — OpenRouter/OpenAI SDK, sandboxed tools |
@@ -188,7 +192,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 | Decision | Constraint |
 |----------|------------|
 | "Do not write v3" | v2 + Round 8 + Round 9 syntheses ARE the design. Don't create new design docs. |
-| Phase ordering | Phases 1–3 complete. Trust Floor (Phase 1), Agent UX (Phase 2), and Correctness (Phase 3) of action plan complete. Roadmap: Trust Floor (done) -> Agent UX (done) -> Correctness (done) -> Demand Validation -> Platform Readiness -> Scale. |
+| Phase ordering | Phases 1–3 complete. AC onboarding (Phase 5) pulled forward and complete. Roadmap: Trust Floor (done) -> Agent UX (done) -> Correctness (done) -> Demand Validation (active) -> Platform Readiness -> Scale. |
 | Adversarial review principle | Fix trust issues -> Validate demand -> Then build features. Do not build new features before Phase 4 (demand validation) of the action plan. |
 | Trust Lever Principle | Prefix scoping is a human-controlled trust lever, not a default restriction. Full namespace access for trusted agents is intentional — narrow scoping is for untrusted/single-purpose agents. Never assume minimal access is more correct than full access. |
 

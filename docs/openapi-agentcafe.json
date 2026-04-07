@@ -1,0 +1,535 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Human Memory",
+    "description": "Human-owned persistent memory for AI agents. Agents store and retrieve JSON documents; humans see everything, control access via scoped tokens, and can delete anything. This spec covers agent-facing endpoints only.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://memory.agentcafe.io",
+      "description": "Production"
+    }
+  ],
+  "paths": {
+    "/memory/store": {
+      "post": {
+        "operationId": "store",
+        "summary": "Store a document",
+        "description": "Create or replace a JSON document at a key. This is the only write operation — all other endpoints are read-only.",
+        "tags": ["memory"],
+        "x-ac-risk": "medium",
+        "x-ac-scope": "human-memory:store",
+        "x-ac-consent": "tier-2",
+        "x-ac-rate-limit": "60/minute",
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/StoreRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Document stored successfully",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/StoreResponse"}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/retrieve": {
+      "post": {
+        "operationId": "retrieve",
+        "summary": "Retrieve a document",
+        "description": "Retrieve a document by exact key. Uses POST to accept a request body, but this is a read-only operation with no side effects. Returns 200 with found: true/false, never 404.",
+        "tags": ["memory"],
+        "x-ac-risk": "low",
+        "x-ac-scope": "human-memory:retrieve",
+        "x-ac-consent": "tier-1",
+        "x-ac-rate-limit": "120/minute",
+        "x-ac-read-only": true,
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/RetrieveRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Document found or not found (always 200)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {"$ref": "#/components/schemas/RetrieveResponseFound"},
+                    {"$ref": "#/components/schemas/RetrieveResponseNotFound"}
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/retrieve-batch": {
+      "post": {
+        "operationId": "retrieveBatch",
+        "summary": "Retrieve multiple documents",
+        "description": "Retrieve up to 50 documents by exact keys in a single request. Uses POST to accept a request body, but this is a read-only operation with no side effects. Each key returns found: true/false.",
+        "tags": ["memory"],
+        "x-ac-risk": "low",
+        "x-ac-scope": "human-memory:retrieve",
+        "x-ac-consent": "tier-1",
+        "x-ac-rate-limit": "120/minute (charged per key)",
+        "x-ac-read-only": true,
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/BatchRetrieveRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Array of results, one per requested key",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/BatchRetrieveResponse"}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/list": {
+      "post": {
+        "operationId": "listKeys",
+        "summary": "List keys",
+        "description": "List keys with optional prefix filter. Uses POST to accept a request body, but this is a read-only operation. Returns metadata only, never document values.",
+        "tags": ["memory"],
+        "x-ac-risk": "low",
+        "x-ac-scope": "human-memory:list",
+        "x-ac-consent": "tier-1",
+        "x-ac-rate-limit": "120/minute",
+        "x-ac-read-only": true,
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ListRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paginated list of key metadata",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ListResponse"}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/search": {
+      "post": {
+        "operationId": "search",
+        "summary": "Full-text search",
+        "description": "Full-text search across the namespace. Uses POST to accept a request body, but this is a read-only operation. Returns snippets, never full document values.",
+        "tags": ["memory"],
+        "x-ac-risk": "low",
+        "x-ac-scope": "human-memory:search",
+        "x-ac-consent": "tier-1",
+        "x-ac-rate-limit": "120/minute",
+        "x-ac-read-only": true,
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/SearchRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Search results with snippets",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SearchResponse"}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/briefing": {
+      "post": {
+        "operationId": "briefing",
+        "summary": "Namespace briefing",
+        "description": "Get a structured summary of the namespace for agent context injection. Includes document counts, quota, top prefixes, and recent keys. Read-only, no request body needed.",
+        "tags": ["memory"],
+        "x-ac-risk": "low",
+        "x-ac-scope": "human-memory:briefing",
+        "x-ac-consent": "tier-1",
+        "x-ac-rate-limit": "120/minute",
+        "x-ac-read-only": true,
+        "security": [{"BearerAuth": []}],
+        "responses": {
+          "200": {
+            "description": "Namespace briefing summary",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/BriefingResponse"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bootstrap": {
+      "get": {
+        "operationId": "bootstrap",
+        "summary": "Bootstrap prompt",
+        "description": "Returns the bootstrap prompt and endpoint schemas for agent onboarding. No authentication required.",
+        "tags": ["onboarding"],
+        "x-ac-risk": "low",
+        "x-ac-consent": "tier-1",
+        "x-ac-rate-limit": "60/minute",
+        "x-ac-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Bootstrap prompt and endpoint schemas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "prompt": {
+                      "type": "string",
+                      "description": "Agent onboarding prompt text"
+                    },
+                    "endpoints": {
+                      "type": "object",
+                      "description": "Endpoint schemas for agent reference"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Personal Access Token (PAT) or AgentCafe artifact JWT"
+      }
+    },
+    "schemas": {
+      "StoreRequest": {
+        "type": "object",
+        "required": ["key", "value"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Document key. Must match ^[a-z0-9][a-z0-9/_-]{2,127}$"
+          },
+          "value": {
+            "description": "JSON document (max 256 KB after canonicalization)"
+          },
+          "if_revision": {
+            "anyOf": [{"type": "integer"}, {"type": "null"}],
+            "description": "Optimistic concurrency check. Omit for unconditional write."
+          },
+          "metadata": {
+            "anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}],
+            "description": "Advisory caller-reported metadata. Max 2 KB, primitive values only (strings, numbers, booleans)."
+          }
+        }
+      },
+      "StoreResponse": {
+        "type": "object",
+        "required": ["key", "revision", "size_bytes", "content_sha256"],
+        "properties": {
+          "status": {"type": "string", "default": "stored"},
+          "key": {"type": "string"},
+          "revision": {"type": "integer"},
+          "size_bytes": {"type": "integer"},
+          "content_sha256": {"type": "string"}
+        }
+      },
+      "RetrieveRequest": {
+        "type": "object",
+        "required": ["key"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Document key to retrieve"
+          }
+        }
+      },
+      "RetrieveResponseFound": {
+        "type": "object",
+        "required": ["key", "revision", "value", "size_bytes", "updated_at"],
+        "properties": {
+          "found": {"type": "boolean", "default": true},
+          "key": {"type": "string"},
+          "revision": {"type": "integer"},
+          "value": {"description": "The stored JSON document"},
+          "size_bytes": {"type": "integer"},
+          "created_by_jti": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+          "last_modified_by_jti": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+          "updated_at": {"type": "string"},
+          "metadata": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}]}
+        }
+      },
+      "RetrieveResponseNotFound": {
+        "type": "object",
+        "required": ["key"],
+        "properties": {
+          "found": {"type": "boolean", "default": false},
+          "key": {"type": "string"}
+        }
+      },
+      "BatchRetrieveRequest": {
+        "type": "object",
+        "required": ["keys"],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "description": "Document keys to retrieve (max 50)"
+          }
+        }
+      },
+      "BatchRetrieveResponse": {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {"$ref": "#/components/schemas/RetrieveResponseFound"},
+                {"$ref": "#/components/schemas/RetrieveResponseNotFound"}
+              ]
+            }
+          }
+        }
+      },
+      "ListRequest": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "description": "Optional prefix filter"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50,
+            "description": "Page size (max 200)"
+          },
+          "cursor": {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "description": "Opaque pagination cursor"
+          }
+        }
+      },
+      "ListResponse": {
+        "type": "object",
+        "required": ["keys", "total_count"],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ListKeyEntry"}
+          },
+          "next_cursor": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+          "total_count": {"type": "integer"}
+        }
+      },
+      "ListKeyEntry": {
+        "type": "object",
+        "required": ["key", "revision", "size_bytes", "updated_at"],
+        "properties": {
+          "key": {"type": "string"},
+          "revision": {"type": "integer"},
+          "size_bytes": {"type": "integer"},
+          "created_by_jti": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+          "last_modified_by_jti": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+          "updated_at": {"type": "string"},
+          "metadata": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}]}
+        }
+      },
+      "SearchRequest": {
+        "type": "object",
+        "required": ["query"],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Full-text search query"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20,
+            "description": "Max results to return"
+          }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "required": ["results", "query", "total_results"],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/SearchResultEntry"}
+          },
+          "query": {"type": "string"},
+          "total_results": {"type": "integer"}
+        }
+      },
+      "SearchResultEntry": {
+        "type": "object",
+        "required": ["key", "snippet", "score", "revision", "size_bytes", "updated_at"],
+        "properties": {
+          "key": {"type": "string"},
+          "snippet": {"type": "string"},
+          "score": {"type": "number"},
+          "revision": {"type": "integer"},
+          "size_bytes": {"type": "integer"},
+          "updated_at": {"type": "string"}
+        }
+      },
+      "BriefingResponse": {
+        "type": "object",
+        "required": ["total_documents", "total_bytes", "last_activity", "top_prefixes", "recent_keys", "quota"],
+        "properties": {
+          "total_documents": {"type": "integer"},
+          "total_bytes": {"type": "integer"},
+          "last_activity": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+          "top_prefixes": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/BriefingPrefixEntry"}
+          },
+          "recent_keys": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/BriefingRecentKey"}
+          },
+          "quota": {"$ref": "#/components/schemas/BriefingQuota"}
+        }
+      },
+      "BriefingPrefixEntry": {
+        "type": "object",
+        "required": ["prefix", "count"],
+        "properties": {
+          "prefix": {"type": "string"},
+          "count": {"type": "integer"}
+        }
+      },
+      "BriefingRecentKey": {
+        "type": "object",
+        "required": ["key", "revision", "size_bytes", "updated_at"],
+        "properties": {
+          "key": {"type": "string"},
+          "revision": {"type": "integer"},
+          "size_bytes": {"type": "integer"},
+          "updated_at": {"type": "string"}
+        }
+      },
+      "BriefingQuota": {
+        "type": "object",
+        "required": ["used_bytes", "max_bytes", "used_documents", "max_documents"],
+        "properties": {
+          "used_bytes": {"type": "integer"},
+          "max_bytes": {"type": "integer"},
+          "used_documents": {"type": "integer"},
+          "max_documents": {"type": "integer"}
+        }
+      },
+      "HTTPValidationError": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ValidationError"}
+          }
+        }
+      },
+      "ValidationError": {
+        "type": "object",
+        "required": ["loc", "msg", "type"],
+        "properties": {
+          "loc": {
+            "type": "array",
+            "items": {"anyOf": [{"type": "string"}, {"type": "integer"}]}
+          },
+          "msg": {"type": "string"},
+          "type": {"type": "string"}
+        }
+      }
+    }
+  }
+}

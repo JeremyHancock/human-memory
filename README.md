@@ -211,8 +211,9 @@ For production deployment (Docker Compose, TLS, backups, upgrades), see **[docs/
 ## Status
 
 - **Phase 1:** Complete — standalone PAT auth
-- **Phase 1.5:** Complete — search, briefing, MCP, admin/backup, schema versioning, deployment, observability (234 tests)
-- **Phase 2:** Pending — AgentCafe broker integration (blocked on Passport Contract spec from AC)
+- **Phase 1.5:** Complete — search, briefing, MCP, admin/backup, schema versioning, deployment, observability
+- **Phase 2:** Complete — AgentCafe broker integration (dual auth, integration endpoints, brokered accounts)
+- **Production:** v1.0.0 — live at https://memory.agentcafe.io, published on AgentCafe Menu (474 tests)
 
 ---
 

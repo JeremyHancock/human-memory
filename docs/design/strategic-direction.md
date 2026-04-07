@@ -98,31 +98,29 @@ Ship Appendix D from v2 as a copy-pasteable prompt block. This is the onboarding
 
 ---
 
-### Phase 2: Broker Integration (AgentCafe as first broker)
+### Phase 2: Broker Integration (AgentCafe as first broker) — COMPLETE
 
-After standalone HM works end-to-end, integrate with AgentCafe. This tests whether an existing service can bolt on broker support without redesigning its API.
+Implemented and deployed. See `docs/integration/phase-2-integration-notes.md` for friction points and feedback.
 
-- Register AgentCafe as an authorized issuer
-- Implement integration endpoints (account lifecycle + revocation)
-- Validate broker-issued per-request artifacts (JWKS fetch, signature check, claims)
-- Account creation triggered by broker during consent flow (Round 9 Q4: three-path hybrid)
-- Linking flow for existing HM users (Round 9 Q2: HM-issued linking token)
-- Push revocation (Round 9 Q6: AC calls HM, HM maintains deny state)
-- Prefix scoping enforcement for broker tokens (Round 8 D5: silent list filtering)
+- ~~Register AgentCafe as an authorized issuer~~ ✓
+- ~~Implement integration endpoints (account lifecycle + revocation)~~ ✓
+- ~~Validate broker-issued per-request artifacts (JWKS fetch, signature check, claims)~~ ✓
+- ~~Account creation triggered by broker during consent flow~~ ✓
+- ~~Push revocation~~ ✓
+- ~~Prefix scoping enforcement for broker tokens~~ ✓
+- ~~Published on AgentCafe Menu (2026-04-07)~~ ✓ — see `docs/integration/ac-onboarding-wizard-notes.md`
 
 **The friction points discovered here are the most valuable output.** They reveal what the broker SDK and developer guide need to cover.
 
 ---
 
-### Phase 1.5: Standalone Operational Readiness (in progress)
+### Phase 1.5: Standalone Operational Readiness — COMPLETE
 
-Search, briefing, and MCP were pulled forward from Phase 3+ into Phase 1.5 because they deliver immediate standalone value. Steps 1–3 (search, briefing, MCP) are complete. Steps 4–6 (data safety, schema versioning, deployment guide) are the remaining work — see `docs/phase-1.5-plan.md`.
+Search, briefing, and MCP were pulled forward from Phase 3+ into Phase 1.5 because they deliver immediate standalone value. All 7 steps complete. Plan archived in `docs/archive/phase-1.5-plan.md`.
 
-**Phase 1.5 completion criteria:** A technical user other than the author can deploy HM in production, back up their data, and upgrade safely. The "standalone service" label requires operational trust, not just functional completeness.
+### Phase 3+: Future (gated on Phase 4 demand validation)
 
-### Phase 3+: Future (do not build yet)
-
-- Agent-facing delete (after per-action scoping is proven)
+- Agent-facing delete (after WebAuthn)
 - Second broker onboarding (proves multi-issuer architecture)
 - Cross-platform identity resolution
 - Version history, blob support, TTL/retention policies
@@ -157,17 +155,17 @@ These were listed as unresolved in v2. Answers below unblock Phase 1.
 
 ---
 
-## Remaining Round 9 Artifacts (needed before Phase 2, not Phase 1)
+## ~~Remaining Round 9 Artifacts~~ — COMPLETE
 
-| Artifact | Status | Needed for |
-|----------|--------|------------|
-| Per-request artifact schema | Not yet written (will be provided by AC integration) | Phase 2 |
-| Account-creation endpoint spec | Round 9 Q4 describes the flow; endpoint contract TBD | Phase 2 |
-| Revocation push endpoint spec | Round 9 Q6 describes the flow; `POST /auth/revoke` contract TBD | Phase 2 |
-| D2/D4/D6 confirmation docs | Eliminated by Round 9 D1; short confirmations pending | Housekeeping |
-| Failure modes addendum | Linking token expiry, HM down during redirect, duplicate emails | Phase 2 |
+All Phase 2 artifacts resolved. AC provided its Service Integration Standard (Artifacts 0, 1, 2) which superseded the Round 9 artifact list.
 
-**None of these block Phase 1.** Phase 1 is PAT-only. Broker integration artifacts are needed for Phase 2.
+| Artifact | Status |
+|----------|--------|
+| Per-request artifact schema | ✓ Implemented per AC Artifact 1 spec |
+| Account-creation endpoint spec | ✓ `POST /integration/account-create` |
+| Revocation push endpoint spec | ✓ `POST /integration/revoke` |
+| D2/D4/D6 confirmation docs | ✓ Eliminated by Round 9 D1 (confirmed) |
+| Failure modes addendum | ✓ Covered in integration testing |
 
 ---
 
