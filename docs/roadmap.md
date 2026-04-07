@@ -140,7 +140,7 @@ These are cheap, high-value actions that prevent embarrassment when real traffic
 **What:** Confirm the automated daily backup loop is actually producing files on the droplet.
 
 **How:**
-1. `ssh root@165.245.162.231`
+1. `ssh root@<your-server-ip>`
 2. `docker exec human-memory ls -la /app/data/backups/`
 3. Verify: files exist, most recent is < 24 hours old, multiple backups present (pruning to 7 is working)
 4. Check Docker logs for backup loop entries: `docker logs human-memory 2>&1 | grep backup`
