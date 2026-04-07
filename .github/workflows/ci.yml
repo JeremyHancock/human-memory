@@ -83,6 +83,6 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.DROPLET_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H 165.245.162.231 >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -o StrictHostKeyChecking=no root@165.245.162.231 \
+          ssh-keyscan -H ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -o StrictHostKeyChecking=no root@${{ secrets.DEPLOY_HOST }} \
             "cd ~/human-memory && git pull && docker compose up -d --build"
