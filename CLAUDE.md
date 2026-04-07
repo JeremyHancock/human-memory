@@ -34,7 +34,7 @@ Human Memory is a standalone API service that gives AI agents persistent, struct
 
 **AgentCafe Onboarding: Complete.** Published on AC Menu (2026-04-07). Service ID: `human-memory`. 7 actions (store, retrieve, retrieve-batch, list-keys, search, briefing, bootstrap). Jointly verified integration mode. 7-day quarantine (Tier-2 consent on all actions) lifts 2026-04-14. Curated agent-only OpenAPI spec at `docs/openapi-agentcafe.json`. Onboarding experience doc at `docs/integration/ac-onboarding-wizard-notes.md`.
 
-**Active Roadmap:** Six-phase plan synthesizing adversarial review + user testing. Guiding principle: fix trust issues -> validate demand -> then build features. Phases 1 (Trust Floor), 2 (Agent UX), and 3 (Correctness) complete. AC onboarding (originally Phase 5) pulled forward and complete. **Next: Phase 4 (Demand Validation) — isolated agent testing + AC live traffic.**
+**Active Roadmap:** See `docs/roadmap.md` — single source of truth for all open work. Engineering phases (1-3) and AC onboarding complete. Currently in demand validation: AC smoke test → instrumentation → human user study → demand gate. Ordered backlog (B-01 through B-23) in roadmap.
 
 **Deployed:** https://memory.agentcafe.io — DigitalOcean droplet (Richmond VA), Docker Compose + Caddy TLS. CI + auto-deploy on push to main. Magic link emails via Resend HTTP API (DigitalOcean blocks SMTP ports). Landing page at `/`.
 - **Step 1 (Search/FTS5): Complete.** `POST /memory/search` with `memory:search` scope, FTS5 indexing, snippet-only results, namespace isolation, audit logging.
@@ -135,6 +135,7 @@ Full DDL in `src/human_memory/database.py` (`SCHEMA_SQL`).
 | `src/human_memory/routers/memory.py` | HTTP layer for memory endpoints |
 | `src/human_memory/routers/integration.py` | AC integration endpoints (account lifecycle, revocation) |
 | `tests/conftest.py` | Shared test fixtures — isolated DB, keys, test client, `authed_client` |
+| `docs/roadmap.md` | Single source of truth for all open work — ordered backlog B-01 through B-23 |
 | `docs/integration/phase-2-integration-notes.md` | AC integration experience log — feedback for AC team |
 | `docs/integration/ac-onboarding-wizard-notes.md` | AC onboarding wizard experience — feedback for AC team |
 | `docs/openapi-agentcafe.json` | Curated agent-only OpenAPI spec for AC Menu onboarding |
@@ -198,15 +199,7 @@ These are locked decisions from the design docs and review rounds. **Do not cont
 
 ## What's Deferred (Don't Build This)
 
-- **Human-proof login** — WebAuthn/passkeys. Critical: adversarial review rated the current email-based auth as the #1 trust gap.
-- Agent-facing delete endpoint — Gated behind WebAuthn.
-- Account linking / namespace merging.
-- Namespace migration / wipe.
-- Second broker integration.
-- WAL archiving to S3.
-- PostgreSQL migration.
-- ~~Prefix scoping in tokens~~ **Done** — PATs support optional `prefixes` array (schema v3).
-- FTS5 external-content migration.
+See `docs/roadmap.md` for the full prioritized backlog with triggers and dependencies. The short version: don't build Tier 2/3 items until the demand gate (B-11) passes. Exception: WebAuthn (B-12) triggers immediately on first non-Jeremy user account.
 
 ## Test Structure
 
